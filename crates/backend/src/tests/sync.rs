@@ -121,13 +121,19 @@ fn link_drives_beat_and_receives_tempo_changes() {
     }
     c.set_bpm(100.0);
     c.resync();
+    let before = Instant::now();
     c.render();
+    let after = Instant::now();
     let b0 = c.rt.beat;
     assert!(b0.abs() < 0.1, "頭出し直後 {b0}");
     std::thread::sleep(Duration::from_millis(300));
+    let s1 = Instant::now();
     c.render();
-    // 100BPM で 0.3秒 = 0.5拍
-    assert!((c.rt.beat - b0 - 0.5).abs() < 0.1, "{b0} -> {}", c.rt.beat);
+    let e1 = Instant::now();
+    // 100BPM で 0.3秒 = 0.5拍。負荷が高いと sleep が延びるので、実際に経った時間から拍の範囲を求める
+    let beats = |d: Duration| d.as_secs_f64() * 100.0 / 60.0;
+    let (lo, hi) = (beats(s1 - after) - 0.1, beats(e1 - before) + 0.1);
+    assert!((lo..=hi).contains(&(c.rt.beat - b0)), "{b0} -> {} (期待 {lo:.3}..{hi:.3})", c.rt.beat);
     assert_eq!(c.project.bpm, 100.0);
 
     // 仲間(映像ソフトの代わり)がテンポを変えると、こちらも追従する
