@@ -11,7 +11,7 @@
 | MIDI クロック | 外部から入力される、1拍24回の MIDI クロックでテンポと拍を決定します。Start の 0xFA で小節の頭に合わせます。クロックが途切れても、最後のテンポのまま内部で動き続けるため、照明は停止しません。入力は、メインの MIDI 入力か、loopMIDI のような仮想ポートなど別のポートを選択できます。クロック受信中は BPM の手入力と TAP は効きません |
 
 - **Carabiner が必要です**: Link はライセンスの都合でこのアプリに含めておらず、別のプログラムの [Carabiner](https://github.com/Deep-Symmetry/carabiner/releases) が Link に参加します。このアプリは、同じ PC で動作する Carabiner に、ポート 17000 で接続します。ポートを変更したときは、環境変数 `DMXCTL_CARABINER_PORT` に同じ番号を設定します
-- **別の PC や Pod の Carabiner**: 環境変数 `DMXCTL_CARABINER_HOST` にホスト名か IPアドレスを設定すると、そのホストの Carabiner に接続します。この場合、このアプリは Carabiner を起動しません。Kubernetes で、Link の VLAN にだけつないだ Pod で Carabiner を動作させるときに利用します。接続先のポートは、Carabiner が `127.0.0.1` 以外でも待ち受けている必要があります
+- **別の PC や Pod の Carabiner**: 環境変数 `DMXCTL_CARABINER_HOST` にホスト名か IPアドレスを設定すると、そのホストの Carabiner に接続します。この場合、このアプリは Carabiner を起動しません。Kubernetes で、Link の VLAN にだけつないだ Pod で Carabiner を動作させるときに利用します。構成と注意は [別の PC・Pod の Carabiner に接続する](#別の-pcpod-の-carabiner-に接続する) を確認してください
 - **導入方法**: テンポの元を Link にして、「Carabinerをダウンロードして入れる」を押します。画面を使わない PC では `dmxctl carabiner install` で導入します。配布元の GitHub から取得し、検証した値と一致したときだけ、設定フォルダの `carabiner/` に配置します。自動では取得しません。Windows・Mac・Linux 用があります。Linux は x86_64 と arm64 です
 - **起動**: 導入後は、Link を利用するとき、このアプリが自動で Carabiner を起動し、終了時に停止します。既に誰かが Carabiner を動かしていれば、それに接続するだけです。自分で導入した Carabiner を利用するなら、先に起動しておいてください
 - Carabiner に接続していないときは、「BPM/チェイス」タブに「Carabinerにつながっていません」と表示されます。その間は、内部の時計で拍が進みます。接続できるようになれば、自動で切り替わります
@@ -19,6 +19,75 @@
 - **Beat Link Trigger を利用しているとき**: BLT も Carabiner を利用します。BLT が Carabiner を動かしていれば、このアプリはそれにそのまま接続するため、別に起動する必要はありません
 - Windows では、Carabiner や OSC を初めて有効にしたときにファイアウォールの確認が表示されます。別の PC と接続する場合は「許可」が必要です。Linux でファイアウォールを有効にしている場合は [Linux で使う](platforms.md#linux-で使う) を確認してください
 - TouchDesigner では、Ableton Link CHOP の `Enable` を ON にするだけで、このアプリとテンポ・拍が一致します。Beat CHOP などで作成した映像の動きと、照明の BPM 同期エフェクト・チェイスが同じ拍で動きます
+
+### 別の PC・Pod の Carabiner に接続する
+
+Carabiner は `127.0.0.1` だけで待ち受けます。待ち受けるアドレスを変える起動の引数はありません(使える引数は `--port`・`--poll`・`--daemon` だけです)。そのため、別の PC や Pod から接続するには、Carabiner と同じホストで、外向きのポートを `127.0.0.1:17000` へ中継するプログラムを動かします。例として `socat` を使います。
+
+```
+# Carabiner と同じホストで。17001 で受けて、同じホストの Carabiner(17000)へ中継する
+socat TCP-LISTEN:17001,bind=10.0.30.5,fork,reuseaddr TCP:127.0.0.1:17000
+```
+
+このアプリの側では、`DMXCTL_CARABINER_HOST=10.0.30.5` と `DMXCTL_CARABINER_PORT=17001` を設定します。ネットワークと中継を通る分、Carabiner の状態が届くまでに遅れがあり、拍の頭が少しずれることがあります。本番の前に、映像ソフトと拍がそろうかを確かめてください。
+
+**Carabiner の接続には認証がありません。** 中継のポートに接続できれば、誰でも Link セッションのテンポを変えたり、頭出し(`force-beat-at-time`)を送ったりできます。照明と映像の両方の拍が動くので、中継のポートは、このアプリだけが接続できるようにしてください。
+
+- PC では、ファイアウォールで中継のポートへの接続元を、このアプリの PC だけに絞ります。`bind=` で、このアプリとつながるネットワークのアドレスだけで待ち受けます
+- Kubernetes では、Carabiner と `socat` を同じ Pod の2つのコンテナにします(同じ Pod のコンテナは `127.0.0.1` を共有します)。Pod は Link の VLAN にもつなぎます(Multus などで2つ目のネットワークを足します)。中継のポートには `NetworkPolicy` を付けて、dmxctl の Pod からだけ接続できるようにします
+
+Kubernetes の例です。Link の VLAN へのつなぎ方は、クラスタのネットワークの作りに合わせて変えてください。この構成は、実機・実クラスタではまだ試していません。
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: carabiner
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: carabiner}
+  template:
+    metadata:
+      labels: {app: carabiner}
+      annotations:
+        # Link の VLAN(L2)につなぐ2つ目のネットワーク。名前はクラスタの設定に合わせる
+        k8s.v1.cni.cncf.io/networks: link-vlan
+    spec:
+      containers:
+        - name: carabiner
+          image: 自分で用意した Carabiner のイメージ
+          args: ["--daemon"]
+        - name: relay
+          image: docker.io/alpine/socat
+          args: ["TCP-LISTEN:17001,fork,reuseaddr", "TCP:127.0.0.1:17000"]
+          ports: [{containerPort: 17001}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: carabiner
+spec:
+  selector: {app: carabiner}
+  ports: [{port: 17001, targetPort: 17001}]
+---
+# 中継のポートには、dmxctl の Pod からだけ接続できるようにする
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: carabiner-only-from-dmxctl
+spec:
+  podSelector:
+    matchLabels: {app: carabiner}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: dmxctl}
+      ports: [{port: 17001}]
+```
+
+dmxctl の Pod には `DMXCTL_CARABINER_HOST=carabiner` と `DMXCTL_CARABINER_PORT=17001` を設定します。`NetworkPolicy` の `app: dmxctl` は、dmxctl の Pod に付けたラベルに合わせてください。
 
 ## OSC受信
 

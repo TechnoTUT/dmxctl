@@ -502,12 +502,17 @@ mod tests {
         let l = Link::connect(fake.port, 100.0).unwrap();
         assert!(wait(|| l.connected()), "Carabiner につながらない");
         assert_eq!(l.peers(), 1);
+        let before = std::time::Instant::now();
         let (t, b0) = l.state().unwrap();
+        let after = std::time::Instant::now();
         assert!((t - 100.0).abs() < 1e-6);
         std::thread::sleep(Duration::from_millis(300));
-        // 100BPM で 0.3秒 = 0.5拍。状態は0.1秒おきにしか来ないので、間は補われている
-        let (_, b1) = l.state().unwrap();
-        assert!((b1 - b0 - 0.5).abs() < 0.1, "{b0} -> {b1}");
+        // 100BPM で 0.3秒 = 0.5拍。状態は0.1秒おきにしか来ないので、間は補われている。
+        // 負荷が高いと sleep が延びるので、実際に経った時間から拍の範囲を求める
+        let (s1, (_, b1), e1) = (std::time::Instant::now(), l.state().unwrap(), std::time::Instant::now());
+        let beats = |d: Duration| d.as_secs_f64() * 100.0 / 60.0;
+        let (lo, hi) = (beats(s1 - after) - 0.1, beats(e1 - before) + 0.1);
+        assert!((lo..=hi).contains(&(b1 - b0)), "{b0} -> {b1} (期待 {lo:.3}..{hi:.3})");
         // 実際の拍の位置とも揃っている
         assert!((b1 - fake.beat()).abs() < 0.1, "{b1} / {}", fake.beat());
 
@@ -522,13 +527,16 @@ mod tests {
         assert!((l.state().unwrap().0 - 90.0).abs() < 1e-6, "古い状態で戻された");
 
         // TAP と同じ順序で、テンポ変更直後に頭出ししても時計はずれない
+        let sent = std::time::Instant::now();
         l.set_tempo(120.0);
         l.force_beat(0.0);
         assert!(l.state().unwrap().1.abs() < 0.05);
         assert!(wait(|| !fake.forced().is_empty()));
+        let travel = sent.elapsed().as_micros() as i64;
         let (beat, off) = fake.forced()[0];
         assert_eq!(beat, 0.0);
-        assert!(off.abs() < 30_000, "Link の時計の今とずれている: {off}マイクロ秒");
+        // 送ってから届くまでの遅れ(負荷が高いと延びる)の分は、届いた時刻より前になってよい。先の時刻にはならない
+        assert!((-(travel + 30_000)..30_000).contains(&off), "Link の時計の今とずれている: {off}マイクロ秒(届くまで {travel}マイクロ秒)");
         assert!(fake.beat().abs() < 1.0);
     }
 
