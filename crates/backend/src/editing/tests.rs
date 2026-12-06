@@ -326,3 +326,16 @@ fn initial_project_passes_the_creation_check() {
     validate::validate(&project,&c.lib).unwrap();
     validate::check_new_effects(&Project::default(),&project,&c.lib).unwrap();
 }
+
+/// 数字だけの名前の機材があっても、名前での指定は今までどおり名前の機材を選び、名前が無いときだけ ID にする
+#[test]
+fn numeric_string_keys_prefer_names() {
+    let mut c=core();
+    apply(&mut c,&json!([{"entity":"fixture","op":"update","key":1,"data":{"name":"2"}}]),false).unwrap();
+    apply(&mut c,&json!([{"entity":"fixture","op":"update","key":"2","data":{"color_role":"Sub"}}]),false).unwrap();
+    assert!(c.project.fixtures[0].color_role==dmxctl_core::color::ColorRole::Sub && c.project.fixtures[1].color_role==dmxctl_core::color::ColorRole::Main);
+    apply(&mut c,&json!([{"entity":"fixture","op":"update","key":2,"data":{"color_role":"Sub"}}]),false).unwrap();
+    assert!(c.project.fixtures[1].color_role==dmxctl_core::color::ColorRole::Sub);
+    apply(&mut c,&json!([{"entity":"fixture","op":"update","key":"1","data":{"color_role":"Off"}}]),false).unwrap();
+    assert!(c.project.fixtures[0].color_role==dmxctl_core::color::ColorRole::Off);
+}

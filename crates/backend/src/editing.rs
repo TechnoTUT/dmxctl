@@ -50,9 +50,10 @@ pub(crate) fn select(items:&[Value],operation:&Value,entity:&str)->anyhow::Resul
         let binding_id=(entity=="binding").then(||text.strip_prefix("binding:").and_then(|s|s.parse::<u64>().ok())).flatten();
         if let Some(id)=binding_id {by(&|item|item.get("id").is_some() && item["id"]==id)}
         else {
-            // 数字だけの文字列は、ID を持つ一覧(機材など)では ID として探す。CLI の位置引数と同じ
-            let by_id=text.parse::<u64>().ok().map(|id|by(&|item|item.get("id").is_some() && item["id"]==id)).unwrap_or_default();
-            if by_id.is_empty() {by(&|item|item["name"]==text)} else {by_id}
+            // 名前を先に探す。数字だけの名前を持つものがあっても、今までの指定が別の対象に変わらないため。
+            // 名前が無ければ、数字だけの文字列は、ID を持つ一覧(機材など)では ID として探す。CLI の位置引数と同じ
+            let by_name=by(&|item|item["name"]==text);
+            if by_name.is_empty() {text.parse::<u64>().ok().map(|id|by(&|item|item.get("id").is_some() && item["id"]==id)).unwrap_or_default()} else {by_name}
         }
     } else {bail!("key must be a number or a string")};
     let entity=if entity.is_empty() {"item"} else {entity};
