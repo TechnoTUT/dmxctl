@@ -265,16 +265,24 @@ fn record_command(core: &mut Core, value: &Value, elapsed: u64) {
 
 /// ログを読む。強制終了で最後の行だけが途中で切れているときは、その行を読み飛ばし、`truncated` に行番号を返す
 fn read_log_lenient(path: &str) -> anyhow::Result<(Vec<Value>, Option<usize>)> {
-    let lines: Vec<String> = std::io::BufReader::new(std::fs::File::open(path)?).lines().collect::<Result<_,_>>()?;
-    let mut events = Vec::with_capacity(lines.len());
-    for (i, line) in lines.iter().enumerate() {
-        match serde_json::from_str(line) {
+    // 行の終わりを残したままバイト列で読む。強制終了で日本語の文字の途中で切れても、先の行は読めるようにするため。
+    // 回復するのは、改行で終わっていない最後の行だけ。改行まである行が壊れているときはエラーにする
+    let mut reader = std::io::BufReader::new(std::fs::File::open(path)?);
+    let mut events = Vec::new();
+    let mut number = 0;
+    loop {
+        let mut line = Vec::new();
+        if reader.read_until(b'\n', &mut line)? == 0 {
+            return Ok((events, None));
+        }
+        number += 1;
+        let complete = line.last() == Some(&b'\n');
+        match serde_json::from_slice(&line) {
             Ok(v) => events.push(v),
-            Err(_) if i + 1 == lines.len() => return Ok((events, Some(i + 1))),
-            Err(e) => return Err(anyhow::anyhow!("invalid log line {}: {e}", i + 1)),
+            Err(_) if !complete => return Ok((events, Some(number))),
+            Err(e) => return Err(anyhow::anyhow!("invalid log line {number}: {e}")),
         }
     }
-    Ok((events, None))
 }
 
 /// 完全なログだけを読む(diff 用)
@@ -443,5 +451,31 @@ mod closed_output_tests {
         assert!(!super::stdout_closed(&Error::from(ErrorKind::PermissionDenied)));
         #[cfg(windows)]
         assert!(super::stdout_closed(&Error::from_raw_os_error(232)));
+    }
+}
+
+#[cfg(test)]
+mod log_tests {
+    use super::*;
+
+    fn read(bytes: &[u8]) -> anyhow::Result<(Vec<Value>, Option<usize>)> {
+        let dir = std::env::temp_dir().join(format!("dmxctl-log-{}-{}", std::process::id(), bytes.len()));
+        std::fs::write(&dir, bytes)?;
+        let result = read_log_lenient(dir.to_str().unwrap());
+        std::fs::remove_file(&dir).ok();
+        result
+    }
+
+    #[test]
+    fn only_an_unfinished_last_line_is_recovered() {
+        let cut = "{\"a\":\"あ\"}".as_bytes();
+        // 日本語の文字の途中で切れた最後の行は読み飛ばす
+        let mut text = b"{\"n\":1}\n".to_vec();
+        text.extend_from_slice(&cut[..cut.len() - 4]);
+        assert_eq!(read(&text).unwrap(), (vec![json!({"n":1})], Some(2)));
+        // 改行まである行が壊れているときはエラーにする
+        let err = read(b"{\"n\":1}\n{\"a\":\n").unwrap_err().to_string();
+        assert!(err.contains("invalid log line 2"), "{err}");
+        assert_eq!(read(b"{\"n\":1}\n").unwrap(), (vec![json!({"n":1})], None));
     }
 }
