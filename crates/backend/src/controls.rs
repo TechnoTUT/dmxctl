@@ -167,6 +167,13 @@ fn track_input(core:&mut Core,hits:&[usize],pressed:bool,duration:Duration,feedb
 /// `ctl input osc` の入力を確かめる。実機の OSC 受信は範囲外を丸め、知らないアドレスは無視するが、
 /// ctl・MCP では黙って丸めたり無視したりせず、理由を付けて拒む
 fn check_osc(core:&Core,addr:&str,args:&[Arg],bound:bool)->anyhow::Result<()> {
+    // 割り当てのあるアドレスは、実機の受信でも割り当てが先に処理する。値は 0〜1 で、範囲外は丸めずに拒む
+    if bound {
+        if let Some(v)=args.iter().find_map(Arg::num) {
+            ensure!((0.0..=1.0).contains(&v),"{addr}: value must be in 0..1");
+        }
+        return Ok(());
+    }
     let Some(path)=addr.strip_prefix("/dmx/") else {
         ensure!(bound,"unknown OSC address: {addr} (no binding uses it)");
         return Ok(());
@@ -217,7 +224,10 @@ fn check_osc(core:&Core,addr:&str,args:&[Arg],bound:bool)->anyhow::Result<()> {
             ensure!(core.lib.info(&f.profile,f.mode).is_some_and(|i|!i.channels(attr).is_empty()),"{addr}: fixture {id} has no attribute {attr}");
             range(Some(required(0)?),0.0,1.0)?;
         }
-        ["all",_] => range(Some(required(0)?),0.0,1.0)?,
+        ["all",attr] => {
+            ensure!(core.project.fixtures.iter().any(|f|core.lib.info(&f.profile,f.mode).is_some_and(|i|!i.channels(attr).is_empty())),"{addr}: no fixture has attribute {attr}");
+            range(Some(required(0)?),0.0,1.0)?;
+        }
         _ => ensure!(bound,"unknown OSC address: {addr} (no binding uses it)"),
     }
     Ok(())
