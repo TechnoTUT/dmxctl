@@ -131,7 +131,8 @@ fn serve_connection(stream: TcpStream, tx: &mpsc::SyncSender<Request>, ctx: &dmx
             continue;
         }
         let result = (|| -> anyhow::Result<Value> {
-            read?;
+            read.map_err(|e|if matches!(e.kind(),std::io::ErrorKind::WouldBlock|std::io::ErrorKind::TimedOut)
+                {anyhow::anyhow!("timed out waiting for a complete request")}else{e.into()})?;
             ensure!(line.len() as u64 <= MAX_REQUEST && line.last() == Some(&b'\n'), "request is too large or incomplete");
             let value: Value = serde_json::from_slice(&line)?;
             let (reply, rx) = mpsc::channel();
