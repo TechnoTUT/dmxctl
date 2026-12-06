@@ -916,6 +916,23 @@ impl Project {
         fs.is_empty() || fs.iter().any(|f| lib.info(&f.profile, f.mode).is_some_and(|i| !i.pixels.is_empty()))
     }
 
+    /// 選んだ機材に属性やピクセルが無いのに有効になっているエフェクトを、無効に戻す。
+    /// 以前の版で保存したファイルを、検証で拒否されずに編集できるようにするため。戻り値は無効にした名前
+    pub fn disable_unusable_effects(&mut self, lib: &Library) -> Vec<String> {
+        let effects: Vec<usize> = (0..self.effects.len()).filter(|&i| self.effects[i].enabled && !self.selection_has_attr(lib, &self.effects[i].sel, &self.effects[i].attr)).collect();
+        let pixels: Vec<usize> = (0..self.pixel_fx.len()).filter(|&i| self.pixel_fx[i].enabled && !self.selection_has_pixels(lib, &self.pixel_fx[i].sel)).collect();
+        let mut names = Vec::new();
+        for i in effects {
+            self.effects[i].enabled = false;
+            names.push(self.effects[i].name.clone());
+        }
+        for i in pixels {
+            self.pixel_fx[i].enabled = false;
+            names.push(self.pixel_fx[i].name.clone());
+        }
+        names
+    }
+
     pub fn fixture_index(&self, id: u32) -> Option<usize> {
         self.fixtures.iter().position(|f| f.id == id)
     }

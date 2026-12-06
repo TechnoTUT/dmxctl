@@ -39,6 +39,9 @@ impl crate::host::Host {
         let mut project:Project=serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
         // 起動と同じく、右端のフェーダーに全体光量を割り当てる(まだ作っていなければ)
         project.seed_master_binding();
+        // 読み込みと同じく、使えないのに有効なエフェクトは無効に戻す
+        let disabled=project.disable_unusable_effects(&dmxctl_core::engine::lock(&self.core).lib.clone());
+        if !disabled.is_empty() {eprintln!("{}",json!({"warning":"effects with no usable attribute or pixels were disabled","effects":disabled}));}
         let previous={
             let core=dmxctl_core::engine::lock(&self.core);
             ensure_idle(&core)?;

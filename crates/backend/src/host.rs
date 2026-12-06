@@ -125,6 +125,12 @@ impl Host {
                 Project::starter(&lib)
             }
         }};
+        // 以前の版で保存した、選んだ機材に属性やピクセルが無いのに有効なエフェクトは、無効に戻して起動する
+        let disabled = project.disable_unusable_effects(&lib);
+        if !disabled.is_empty() {
+            notice = format!("{notice} 対象の機材に属性やピクセルが無いため、エフェクトを無効にしました({})。", disabled.join(", "));
+            eprintln!("{}", serde_json::json!({"warning":"effects with no usable attribute or pixels were disabled","effects":disabled}));
+        }
         // 全体光量を右端のフェーダーに初期割り当て(既存のプロジェクトにも、一度だけ)
         let seeded = project.seed_master_binding();
         if seeded == Some(false) {

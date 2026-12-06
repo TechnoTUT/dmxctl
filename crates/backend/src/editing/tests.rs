@@ -339,3 +339,19 @@ fn numeric_string_keys_prefer_names() {
     apply(&mut c,&json!([{"entity":"fixture","op":"update","key":"1","data":{"color_role":"Off"}}]),false).unwrap();
     assert!(c.project.fixtures[0].color_role==dmxctl_core::color::ColorRole::Off);
 }
+
+/// #106: 以前の版で保存した、使えないのに有効なエフェクトは、読み込み時に無効へ戻り、以後の編集が通る
+#[test]
+fn saved_unusable_effects_are_disabled_on_load() {
+    let mut c=core();
+    let mut e=Effect::new("Old","zzz");e.sel=Selector::Fixture(1);e.enabled=true;
+    c.project.effects.push(e);
+    c.project.pixel_fx.push(dmxctl_core::pixel::PixelFx{name:"OldPx".into(),sel:Selector::Fixture(1),enabled:true,..Default::default()});
+    assert!(apply(&mut c,&json!([{"entity":"group","op":"create","data":{"name":"G"}}]),false).is_err());
+    let lib=c.lib.clone();
+    let mut p=c.project.clone();
+    assert_eq!(p.disable_unusable_effects(&lib),vec!["Old".to_string(),"OldPx".to_string()]);
+    assert!(p.disable_unusable_effects(&lib).is_empty());
+    c.project=p;
+    apply(&mut c,&json!([{"entity":"group","op":"create","data":{"name":"G"}}]),false).unwrap();
+}
