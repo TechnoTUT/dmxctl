@@ -44,6 +44,14 @@ impl crate::host::Host {
             ensure_idle(&core)?;
             project.next_binding_id=project.next_binding_id.max(core.project.next_binding_id);
             project.next_id=project.next_id.max(core.project.next_id);
+            // ID が未定の割り当てが、今動いている割り当てと同じ内容なら、その ID を引き継ぐ。
+            // 起動時に作った全体光量の割り当てが、再読み込みで binding:1 から binding:2 に変わらないようにするため
+            let mut used:HashSet<u64>=project.bindings.iter().map(|b|b.id).collect();
+            for b in project.bindings.iter_mut().filter(|b|b.id==0) {
+                let mut key=serde_json::to_value(&*b)?;key["id"]=json!(0);
+                let same=core.project.bindings.iter().find(|o|!used.contains(&o.id) && {let mut v=serde_json::to_value(o).unwrap_or_default();v["id"]=json!(0);v==key});
+                if let Some(old)=same {b.id=old.id;used.insert(old.id);}
+            }
             project.ensure_binding_ids();
             // GUIの「読み込み」は今までどおり厳しい検証をしない(GUIで保存したファイルを読み戻せるように)
             if remote {safety_unchanged(&core.project,&project,&core.lib)?;validate(&project,&core.lib)?;}
