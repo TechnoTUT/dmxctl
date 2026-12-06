@@ -78,14 +78,8 @@ pub fn validate(project:&Project,lib:&Library)->anyhow::Result<()> {
     let selector=|sel:&Selector|->anyhow::Result<()> {
         ensure!(match sel {Selector::All=>true,Selector::Fixture(id)=>fixtures.contains(id),Selector::Group(name)=>groups.contains(name.as_str()),Selector::Profile(id)=>lib.get(id).is_some()},"dangling selector: {sel:?}");Ok(())
     };
-    // 選んだ機材(使う・使わないに関係なく)。属性やピクセルがあるかを確かめる。1台も選ばないときは確かめない
-    let chosen=|sel:&Selector|->Vec<&FixtureInstance> {project.fixtures.iter().filter(|f|match sel {
-        Selector::All=>true,Selector::Fixture(id)=>f.id==*id,
-        Selector::Group(name)=>project.groups.iter().any(|g|g.name==*name && g.fixtures.contains(&f.id)),
-        Selector::Profile(p)=>f.profile==*p,
-    }).collect()};
-    let has_attr=|sel:&Selector,attr:&str|{let fs=chosen(sel);fs.is_empty() || fs.iter().any(|f|lib.info(&f.profile,f.mode).is_some_and(|i|!i.channels(attr).is_empty()))};
-    let has_pixels=|sel:&Selector|{let fs=chosen(sel);fs.is_empty() || fs.iter().any(|f|lib.info(&f.profile,f.mode).is_some_and(|i|!i.pixels.is_empty()))};
+    let has_attr=|sel:&Selector,attr:&str|project.selection_has_attr(lib,sel,attr);
+    let has_pixels=|sel:&Selector|project.selection_has_pixels(lib,sel);
     for f in &project.fixtures {ensure!(!f.name.trim().is_empty(),"fixture name is empty");}
     // 名前で機材を選べるように、名前は重ねない
     unique(project.fixtures.iter().map(|f|f.name.as_str()),"fixture")?;
@@ -102,14 +96,7 @@ pub fn validate(project:&Project,lib:&Library)->anyhow::Result<()> {
     }
     for effect in &project.effects {
         selector(&effect.sel)?;ensure!(!effect.name.trim().is_empty() && !effect.attr.trim().is_empty(),"effect name/attr is empty");
-        let name=&effect.name;
-        // 使うエフェクトだけ確かめる(使わないものは、機材を入れ替えたあとにも残っていてよい)
-        ensure!(!effect.enabled || has_attr(&effect.sel,&effect.attr),"effect {name}: no selected fixture has attribute {}",effect.attr);
-        ensure!((0.0..=255.0).contains(&effect.min) && (0.0..=255.0).contains(&effect.max),"effect {name}: min and max must be 0..255");
-        ensure!(effect.rate_hz.is_finite() && (0.0..=MAX_RATE_HZ).contains(&effect.rate_hz),"effect {name}: rate_hz must be 0..{MAX_RATE_HZ}");
-        ensure!(effect.beats.is_finite() && (0.0..=MAX_BEATS).contains(&effect.beats),"effect {name}: beats must be 0..{MAX_BEATS}");
-        ensure!(effect.beats>0.0 || effect.rate_hz>0.0,"effect {name}: beats or rate_hz must be greater than 0");
-        ensure!(effect.phase.is_finite() && effect.spread.is_finite(),"effect {name}: phase and spread must be finite");
+        check_effect(project,lib,effect)?;
     }
     unique(project.pixel_fx.iter().map(|s|s.name.as_str()),"pixel effect")?;
     for effect in &project.pixel_fx {
@@ -181,6 +168,31 @@ pub fn validate(project:&Project,lib:&Library)->anyhow::Result<()> {
     ensure!((0.0..=1.0).contains(&motion.glide),"motion glide must be 0..1");
     ensure!(motion.position.is_none_or(|p|p<4),"motion position must be 0..3");
     ensure!(motion.points.iter().flatten().all(|v|v.is_finite() && v.abs()<=90.0),"motion points must be -90..90");
+    Ok(())
+}
+
+/// エフェクト1件の値の確認。使うエフェクトは属性の有無も確認する。編集と `ctl command` で共通
+pub(crate) fn check_effect(project:&Project,lib:&Library,effect:&Effect)->anyhow::Result<()> {
+    let name=&effect.name;
+    // 保存済みの使わないエフェクトは、機材を入れ替えたあとにも残っていてよい。作成時の確認は check_new_effects
+    ensure!(!effect.enabled || project.selection_has_attr(lib,&effect.sel,&effect.attr),"effect {name}: no selected fixture has attribute {}",effect.attr);
+    ensure!((0.0..=255.0).contains(&effect.min) && (0.0..=255.0).contains(&effect.max),"effect {name}: min and max must be 0..255");
+    ensure!(effect.rate_hz.is_finite() && (0.0..=MAX_RATE_HZ).contains(&effect.rate_hz),"effect {name}: rate_hz must be 0..{MAX_RATE_HZ}");
+    ensure!(effect.beats.is_finite() && (0.0..=MAX_BEATS).contains(&effect.beats),"effect {name}: beats must be 0..{MAX_BEATS}");
+    ensure!(effect.beats>0.0 || effect.rate_hz>0.0,"effect {name}: beats or rate_hz must be greater than 0");
+    ensure!(effect.phase.is_finite() && effect.spread.is_finite(),"effect {name}: phase and spread must be finite");
+    Ok(())
+}
+
+/// 新しく作成した、または対象を変更したエフェクトは、使わないものでも属性とピクセルの有無を確認する。
+/// 保存済みのものは、読み込みや他の編集を妨げないように確認しない
+pub(super) fn check_new_effects(old:&Project,new:&Project,lib:&Library)->anyhow::Result<()> {
+    for e in new.effects.iter().filter(|e|!old.effects.iter().any(|o|o.name==e.name && o.sel==e.sel && o.attr==e.attr)) {
+        ensure!(new.selection_has_attr(lib,&e.sel,&e.attr),"effect {}: no selected fixture has attribute {}",e.name,e.attr);
+    }
+    for e in new.pixel_fx.iter().filter(|e|!old.pixel_fx.iter().any(|o|o.name==e.name && o.sel==e.sel)) {
+        ensure!(new.selection_has_pixels(lib,&e.sel),"pixel effect {}: no selected fixture has pixels",e.name);
+    }
     Ok(())
 }
 

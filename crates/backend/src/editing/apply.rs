@@ -77,6 +77,7 @@ pub(super) fn apply_with_policy(core:&mut Core,operations:&Value,dry_run:bool,re
     project.ensure_binding_ids();
     if remote {safety_unchanged(&core.project,&project,&core.lib)?;}
     validate(&project,&core.lib)?;
+    check_new_effects(&core.project,&project,&core.lib)?;
     if !dry_run {commit(core,project);}
     Ok(json!({"applied":!dry_run,"operations":results,"bindings":if dry_run{None}else{Some(core.controls())}}))
 }

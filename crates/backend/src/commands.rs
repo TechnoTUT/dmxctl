@@ -59,6 +59,8 @@ fn apply_inner(core: &mut Core, value: &Value) -> anyhow::Result<()> {
             ensure!(effect.beats >= 0.0 && effect.rate_hz >= 0.0, "effect beats and rate_hz must be 0 or greater");
             ensure!(effect.beats > 0.0 || effect.rate_hz > 0.0, "effect beats or rate_hz must be greater than 0");
             ensure!((0.0..=255.0).contains(&effect.min) && (0.0..=255.0).contains(&effect.max), "effect min and max must be 0..255");
+            // 編集と同じ上限と、有効化するときの属性の確認
+            crate::editing::check_effect(&core.project, &core.lib, &effect)?;
             *core.project.effects.iter_mut().find(|e|e.name == name).unwrap() = effect;
         }
         "motion" => {

@@ -204,8 +204,11 @@ fn check_osc(core:&Core,addr:&str,args:&[Arg],bound:bool)->anyhow::Result<()> {
         ["phrase"] => {text(0)?;}
         ["phrase",_] => {}
         ["effect"] => {
-            let n=text(0)?;num(1)?;
+            let n=text(0)?;let on=num(1)?.is_none_or(|v|v>=0.5);
             ensure!(core.project.effects.iter().any(|e|e.name==n) || core.project.pixel_fx.iter().any(|e|e.name==n),"{addr}: unknown effect: {n}");
+            let usable=core.project.effects.iter().any(|e|e.name==n && core.project.selection_has_attr(&core.lib,&e.sel,&e.attr))
+                || core.project.pixel_fx.iter().any(|e|e.name==n && core.project.selection_has_pixels(&core.lib,&e.sel));
+            ensure!(!on || usable,"{addr}: effect {n} cannot be enabled: no selected fixture has the attribute or pixels");
         }
         ["chase"] => {let n=text(0)?;num(1)?;ensure!(core.project.chases.iter().any(|c|c.name==n),"{addr}: unknown chase: {n}");}
         ["fixture",id,attr] => {

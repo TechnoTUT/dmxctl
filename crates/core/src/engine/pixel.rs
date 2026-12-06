@@ -6,8 +6,17 @@ impl Core {
     /// ピクセルエフェクトをON/OFFする。ONにしたときは、同じLEDバーに掛かっている他のピクセルエフェクトをOFFにする
     /// (模様は後のものが上書きするので、1本のバーには1つずつ)
     pub fn set_pixel_fx(&mut self, name: &str, on: bool) {
+        // ピクセルの無い機材だけを選んだ模様は有効化しない
+        let allowed: Vec<bool> = self.project.pixel_fx.iter().map(|f| !on || self.project.selection_has_pixels(&self.lib, &f.sel)).collect();
+        if !self.project.pixel_fx.iter().zip(&allowed).any(|(f, ok)| f.name == name && *ok) {
+            // 画面のチェックボックスは呼び出し前に有効にするため、無効に戻す
+            for fx in self.project.pixel_fx.iter_mut().filter(|f| f.name == name) {
+                fx.enabled = false;
+            }
+            return;
+        }
         let mut mine: Vec<usize> = Vec::new();
-        for fx in self.project.pixel_fx.iter().filter(|f| f.name == name) {
+        for (fx, _) in self.project.pixel_fx.iter().zip(&allowed).filter(|(f, ok)| f.name == name && **ok) {
             mine.extend(self.resolve(&fx.sel));
         }
         let others: Vec<usize> = (0..self.project.pixel_fx.len())
@@ -16,8 +25,10 @@ impl Core {
                 on && fx.enabled && fx.name != name && self.resolve(&fx.sel).iter().any(|i| mine.contains(i))
             })
             .collect();
-        for fx in self.project.pixel_fx.iter_mut().filter(|f| f.name == name) {
-            fx.enabled = on;
+        for (fx, ok) in self.project.pixel_fx.iter_mut().zip(allowed) {
+            if fx.name == name {
+                fx.enabled = on && ok;
+            }
         }
         for k in others {
             self.project.pixel_fx[k].enabled = false;

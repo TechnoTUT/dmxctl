@@ -162,6 +162,15 @@ impl Core {
     /// エフェクトをON/OFFする。ONにしたときは、同じ機材の同じチャンネルを動かしている他のエフェクトをOFFにする
     /// (ムービングの動きは1つずつ。後のものが上書きして混ざらないように)
     pub fn set_effect(&mut self, name: &str, on: bool) {
+        // 選んだ機材に属性が無いエフェクトは有効化しない。有効にすると、以後の編集と保存が検証で拒否される
+        let usable = |p: &Project, lib: &crate::fixture::Library, e: &Effect| p.selection_has_attr(lib, &e.sel, &e.attr);
+        if on && !self.project.effects.iter().any(|e| e.name == name && usable(&self.project, &self.lib, e)) {
+            // 画面のチェックボックスは呼び出し前に有効にするため、無効に戻す
+            for e in self.project.effects.iter_mut().filter(|e| e.name == name) {
+                e.enabled = false;
+            }
+            return;
+        }
         if on {
             let mine: HashSet<(usize, String)> = self
                 .project
@@ -204,8 +213,11 @@ impl Core {
                 self.yield_motion(false);
             }
         }
-        for e in self.project.effects.iter_mut().filter(|e| e.name == name) {
-            e.enabled = on;
+        let allowed: Vec<bool> = self.project.effects.iter().map(|e| !on || usable(&self.project, &self.lib, e)).collect();
+        for (e, ok) in self.project.effects.iter_mut().zip(allowed) {
+            if e.name == name {
+                e.enabled = on && ok;
+            }
         }
         self.dirty = true;
     }

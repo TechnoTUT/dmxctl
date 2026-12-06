@@ -894,6 +894,28 @@ impl Project {
         Ok(())
     }
 
+    /// 選んだ機材。利用の有無は問わない。属性やピクセルの有無の確認に利用する
+    fn chosen(&self, sel: &Selector) -> Vec<&FixtureInstance> {
+        self.fixtures.iter().filter(|f| match sel {
+            Selector::All => true,
+            Selector::Fixture(id) => f.id == *id,
+            Selector::Group(name) => self.groups.iter().any(|g| g.name == *name && g.fixtures.contains(&f.id)),
+            Selector::Profile(p) => f.profile == *p,
+        }).collect()
+    }
+
+    /// 選んだ機材のどれかに属性があるか。1台も選ばないときは確認せず true
+    pub fn selection_has_attr(&self, lib: &Library, sel: &Selector, attr: &str) -> bool {
+        let fs = self.chosen(sel);
+        fs.is_empty() || fs.iter().any(|f| lib.info(&f.profile, f.mode).is_some_and(|i| !i.channels(attr).is_empty()))
+    }
+
+    /// 選んだ機材のどれかにピクセルがあるか。1台も選ばないときは確認せず true
+    pub fn selection_has_pixels(&self, lib: &Library, sel: &Selector) -> bool {
+        let fs = self.chosen(sel);
+        fs.is_empty() || fs.iter().any(|f| lib.info(&f.profile, f.mode).is_some_and(|i| !i.pixels.is_empty()))
+    }
+
     pub fn fixture_index(&self, id: u32) -> Option<usize> {
         self.fixtures.iter().position(|f| f.id == id)
     }
