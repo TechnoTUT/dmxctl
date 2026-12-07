@@ -36,6 +36,10 @@ pub struct Host {
     pub web: Option<crate::web::WebServer>,
     /// 操作パネルの状態(画面の表示用)
     pub web_status: String,
+    /// 3D プレビューのサーバー。最初に開いたときに起動し、終了まで残す。画面を開いていない間は何もしない
+    pub preview: Option<crate::preview::PreviewServer>,
+    /// 3D プレビューを開けなかった理由(画面の表示用)
+    pub preview_status: String,
     /// NDIの受信(設定で有効にしている間だけ動かす)
     ndi: Option<dmxctl_core::io::ndi::NdiService>,
     audio: Option<dmxctl_core::io::audio::AudioService>,
@@ -162,6 +166,8 @@ impl Host {
             osc: None,
             web: None,
             web_status: String::new(),
+            preview: None,
+            preview_status: String::new(),
             ndi: None,
             audio: None,
             ctx: ctx.clone(),
@@ -202,6 +208,8 @@ impl Host {
             osc: None,
             web: None,
             web_status: String::new(),
+            preview: None,
+            preview_status: String::new(),
             ndi: None,
             audio: None,
             ctx: ctx.clone(),
@@ -306,6 +314,31 @@ impl Host {
     /// サーバーにつないだクライアントか
     pub fn is_client(&self) -> bool {
         self.client.is_some()
+    }
+
+    /// 3D プレビューのサーバーを起動し、URL を返す。起動済みならそのまま返す。
+    /// クライアントでは照明の値をサーバー側で作成するため、利用できない
+    pub fn start_preview(&mut self) -> Result<String, crate::preview::PreviewError> {
+        if self.is_client() {
+            return Err(crate::preview::PreviewError::Client);
+        }
+        if self.preview.is_none() {
+            let server = crate::preview::PreviewServer::start(self.core.clone()).map_err(crate::preview::PreviewError::Start)?;
+            self.preview = Some(server);
+        }
+        Ok(self.preview.as_ref().map(|p| p.url()).unwrap_or_default())
+    }
+
+    /// 3D プレビューを別ウィンドウで開く。ウィンドウを開けなくてもサーバーは残し、URL を案内する。
+    /// 開けなかったときは理由を `preview_status` に入れ、ブラウザを起動できなかったときはその理由も返す
+    pub fn open_preview(&mut self) -> Result<Option<std::io::Error>, crate::preview::PreviewError> {
+        self.preview_status.clear();
+        let url = self.start_preview().inspect_err(|e| self.preview_status = e.message())?;
+        let failed = crate::preview::open_window(&url).err();
+        if let Some(e) = &failed {
+            self.preview_status = format!("ブラウザを起動できません: {e}。ブラウザで {url} を開くと表示できます");
+        }
+        Ok(failed)
     }
 
     /// クライアントの接続の状態(クライアントでなければNone)
@@ -636,6 +669,7 @@ impl Host {
         std::thread::sleep(Duration::from_millis(200));
         self.osc = None;
         self.web = None;
+        self.preview = None;
         self.ndi = None;
         lock(&self.core).rt.link = None;
         self.midi.disconnect_clock();

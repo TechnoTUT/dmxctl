@@ -8,7 +8,7 @@
 git clone --recursive https://github.com/TechnoTUT/dmxctl
 ```
 
-NDI 機能はサブモジュール `moip-engine/` 内の `ndi` クレートを使うため、`--recursive` が必要です。付け忘れた場合は `git submodule update --init` を実行します。`scripts/build-*.sh` は、無ければ自動で取得します。
+NDI 機能はサブモジュール `moip-engine/` 内の `ndi` クレートを、3D プレビューはサブモジュール `dmxsim/` の画面を使うため、`--recursive` が必要です。付け忘れた場合は `git submodule update --init` を実行します。`scripts/build-*.sh` は、無ければ自動で取得します。
 
 一度取得すればオフラインでもビルドでき、ネットワークに接続していない PC へフォルダごとコピーして利用できます。crates.io のクレートは `~/.cargo` のキャッシュを参照するため、2GB 以上ある `target/` と `dist/` はコピーする必要はありません。
 
@@ -54,7 +54,8 @@ cargo build --release -p dmxctl-server # 画面を持たない dmxctl-server だ
 ```
 
 - ブラウザの操作パネルは `web/` の React です。`crates/backend/build.rs` が Cargo のビルド中に `npm ci` と `npm run build` を実行し、1枚のHTMLにして実行ファイルへ埋め込みます。ビルド済みのファイルはコミットしません。`web/node_modules/` が無いとき、または `web/package-lock.json` より古いときに `npm ci` を実行するので、初回と依存の更新後はネットワークへの接続が必要です
-- Node.js と npm が無くても、`cargo build` と `cargo test` は通ります。警告を出し、操作パネルは「未ビルド」と知らせるページになります。`DMXCTL_CHECK_ONLY=1` のときは npm を呼びません。配布物にこのページが入らないよう、`scripts/build-*.sh`・CI・Containerfile は `DMXCTL_REQUIRE_WEB=1` を指定し、npm が無ければエラーにします
+- 3D プレビューは、サブモジュール `dmxsim/` の `public/`・`config/`・図面と、three.js のうち dmxsim が読み込むファイルを、`crates/backend/build.rs` が実行ファイルへ埋め込みます。three.js は `dmxsim/` で `npm ci --omit=dev` を実行して取得します。`dmxsim/node_modules/` が無いとき、または `dmxsim/package-lock.json` より古いときに実行します
+- Node.js と npm が無くても、`cargo build` と `cargo test` は通ります。警告を出し、操作パネルと 3D プレビューは「未ビルド」と知らせるページになります。サブモジュール `dmxsim/` が未取得のときも同じです。`DMXCTL_CHECK_ONLY=1` のときは npm を呼びません。配布物にこのページが入らないよう、`scripts/build-*.sh`・CI・Containerfile は `DMXCTL_REQUIRE_WEB=1` を指定し、npm が無ければエラーにします
 - Windows の上では `cargo build --release` で `target\release\dmxctl.exe` ができます。追加の DLL は不要で、exe 1つで動作します
 - Linux 版は SDL2 を静的リンクしているので、1つの実行ファイルで、デスクトップ環境の有る画面と無い画面の両方に対応します
 - `cargo check --target …` で、他のOS向けの型チェックだけができます
@@ -185,6 +186,7 @@ cargo test --release perf -- --ignored --nocapture                              
 | `crates/backend/src/remote.rs` | `--remote-listen` のサーバーと `dmxctl connect` のクライアントの通信。`remote/` の `state.rs`・`server.rs`・`client.rs` に分けてある。食い違いを防ぐ仕組みは先頭のコメントにある |
 | `crates/backend/src/cli.rs` / `crates/backend/src/control.rs` / `crates/backend/src/commands.rs` / `crates/backend/src/editing.rs` / `crates/backend/src/recording.rs` / `crates/backend/src/diagnostics.rs` | 自動操作・検証用の [CLI](cli.md)。順に、サブコマンド / 制御用の接続 / 操作 / 設定の編集と検証 / 記録のファイル書き込み / `explain` などの診断 |
 | `crates/backend/src/mcp.rs` | [MCP](mcp.md) のサーバー。標準入出力の JSON-RPC を、制御用の接続の操作に変換して中継する。`wait` と `explain` は `diagnostics.rs` の処理を共有する |
+| `crates/backend/src/preview.rs` / `dmxsim/` | 3D プレビュー。サブモジュール `dmxsim/` の画面を `127.0.0.1` のみで配信し、dmxsim の `server.mjs` と同じ URL と `/events` の Server-Sent Events で、安全処理後の DMX 値を送る。画面を開いている間のみ `Core` を `try_lock` で借り、出力スレッドを待たせない。dmxsim の配置 `config/patch.json` とパッチの不一致の検出と、ブラウザを独立したウィンドウで開く処理もここにある。dmxsim を上げるときは `git -C dmxsim checkout <コミット>` してから `git add dmxsim` |
 | `crates/backend/src/controls.rs` | 制御用の接続やパネルから、割り当てを押したり離したりする操作 |
 | `crates/backend/src/web.rs` / `crates/backend/build.rs` / `web/` | ブラウザの操作パネル。画面は `web/` の React と Tailwind で、`build.rs` が単一のHTMLにビルドして `include_str!` で埋め込む。サーバーは std の TCP で最小限の HTTP を話す。`GET /` でページ、`GET /api/state` で様子、`POST /api/cmd` で操作、`GET /api/events` で様子の変化を Server-Sent Events として受信する。`/api/events` は接続を保持し、同時に16件までで、超えると 503 を返す。画面は 503 のときだけ、1秒ごとに `/api/state` を読み直し、30秒ごとにストリームへ戻れるか試す。様子は全接続で共有し、200 ms ごとに1回だけ作る。オートの残り秒数と盛り上がりは、表示に出る細かさに丸めて、見た目が変わらない間は送らない。合言葉は `X-Pin` ヘッダー |
 
@@ -252,5 +254,7 @@ cargo test --release perf -- --ignored --nocapture                              
 ## ライセンスについて
 
 Ableton Link は GPLv2 以降のライセンスのため、このアプリには含めていません。Link を利用する部分は、別のプログラムの [Carabiner](https://github.com/Deep-Symmetry/carabiner) に TCP で接続する構成です。Carabiner は同梱せず、利用者がボタンか `dmxctl carabiner install` を実行したときだけ、配布元から取得します。そのため、このアプリを配布するときに、Link のソースを公開する必要はありません。
+
+3D プレビューで埋め込む dmxsim と three.js は、どちらも MIT ライセンスです。
 
 Carabiner を一緒に配布したいときは、Carabiner と Link のソースを公開し、GPL に従ってください。

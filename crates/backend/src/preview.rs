@@ -35,10 +35,10 @@ struct Counters {
 }
 
 impl PreviewServer {
-    pub fn start(core: Shared) -> Result<PreviewServer, String> {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| format!("3D プレビューのポートを開けません: {e}"))?;
-        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-        listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    pub fn start(core: Shared) -> std::io::Result<PreviewServer> {
+        let listener = TcpListener::bind(("127.0.0.1", 0))?;
+        let port = listener.local_addr()?.port();
+        listener.set_nonblocking(true)?;
         let stop = Arc::new(AtomicBool::new(false));
         let shared = Arc::new(Counters::default());
         let (s2, c2) = (stop.clone(), shared.clone());
@@ -55,8 +55,7 @@ impl PreviewServer {
                         Err(_) => std::thread::sleep(Duration::from_millis(200)),
                     }
                 }
-            })
-            .map_err(|e| e.to_string())?;
+            })?;
         Ok(PreviewServer { stop, handle: Some(handle), shared, port })
     }
 
@@ -105,6 +104,35 @@ fn serve(mut stream: TcpStream, core: &Shared, stop: &AtomicBool, counters: &Cou
         None => respond(&mut stream, "404 Not Found", "text/plain", b"not found"),
     }
 }
+
+/// 3D プレビューを開けなかった理由。画面には日本語で、CLI には英語で返す
+#[derive(Debug)]
+pub enum PreviewError {
+    /// サーバーに接続したクライアント。照明の値はサーバー側で作成される
+    Client,
+    /// 待ち受けを開始できない
+    Start(std::io::Error),
+}
+
+impl PreviewError {
+    pub fn message(&self) -> String {
+        match self {
+            PreviewError::Client => "サーバーに接続している間は、3D プレビューを利用できません".into(),
+            PreviewError::Start(e) => format!("3D プレビューのポートを開けません: {e}"),
+        }
+    }
+}
+
+impl std::fmt::Display for PreviewError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PreviewError::Client => write!(f, "the 3D preview is not available while connected to a server"),
+            PreviewError::Start(e) => write!(f, "cannot start the 3D preview server: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for PreviewError {}
 
 /// 埋め込んだファイル
 pub fn asset(path: &str) -> Option<&'static [u8]> {
