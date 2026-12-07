@@ -250,3 +250,79 @@ fn project_schema_summary_fits_when_full_schema_exceeds_the_control_limit() {
     assert!(result.get("schema").is_none() && result.get("current").is_none(), "{result}");
     assert!(result["entities"].is_array() && result["commands"].is_object() && result["rules"].is_object(), "{result}");
 }
+
+/// プレビューの SSE で、ユニバース0の最初の値が届くまで読む
+fn first_preview_frame(url: &str) -> Vec<u8> {
+    use std::io::Read;
+    let address = url.trim_start_matches("http://").trim_end_matches('/');
+    let mut stream = std::net::TcpStream::connect(address).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    write!(stream, "GET /events HTTP/1.1\r\nHost: {address}\r\n\r\n").unwrap();
+    let mut got = String::new();
+    let mut buf = [0u8; 4096];
+    let marker = "event: dmx\ndata: 0 ";
+    while !got.split(marker).nth(1).is_some_and(|rest| rest.contains('\n')) {
+        let n = stream.read(&mut buf).unwrap();
+        assert!(n > 0, "値が届かない: {got}");
+        got.push_str(&String::from_utf8_lossy(&buf[..n]));
+    }
+    let b64 = got.split(marker).nth(1).unwrap().split('\n').next().unwrap();
+    decode_base64(b64)
+}
+
+fn decode_base64(s: &str) -> Vec<u8> {
+    let val = |c: u8| match c {
+        b'A'..=b'Z' => c - b'A',
+        b'a'..=b'z' => c - b'a' + 26,
+        b'0'..=b'9' => c - b'0' + 52,
+        b'+' => 62,
+        _ => 63,
+    } as u32;
+    let mut out = Vec::new();
+    for chunk in s.as_bytes().chunks(4) {
+        let digits: Vec<u32> = chunk.iter().take_while(|&&c| c != b'=').map(|&c| val(c)).collect();
+        let n = digits.iter().enumerate().fold(0u32, |n, (k, d)| n | d << (18 - 6 * k));
+        out.extend_from_slice(&n.to_be_bytes()[1..digits.len()]);
+    }
+    out
+}
+
+#[test]
+fn an_mcp_client_operates_the_3d_preview() {
+    let serve = Serve::start("preview", |_| {});
+    let mut mcp = Mcp::start(&serve.address);
+    mcp.rpc("initialize", json!({"protocolVersion": "2025-06-18"}));
+    let tools = mcp.rpc("tools/list", json!({}));
+    let preview = tools["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "preview").expect("preview のツールが無い").clone();
+    assert_eq!(preview["inputSchema"]["required"], json!(["action"]));
+
+    let (failed, status) = mcp.call("preview", json!({"action": "status"}));
+    assert!(!failed, "{status}");
+    assert_eq!((status["available"].clone(), status["running"].clone()), (json!(true), json!(false)));
+    let (failed, started) = mcp.call("preview", json!({"action": "start"}));
+    assert!(!failed && started["running"] == true, "{started}");
+    let url = started["url"].as_str().unwrap().to_string();
+
+    // 動いてよい範囲を超える値は、出力と同じく範囲に収めた値でプレビューに届く
+    let (failed, r) = mcp.call("fixture_set", json!({"fixture": 1, "attr": "pan", "value": 200}));
+    assert!(!failed, "{r}");
+    let (failed, r) = mcp.call("wait", json!({"fixture": 1, "attr": "pan", "equals": 90}));
+    assert!(!failed && r["matched"] == true, "{r}");
+    let (_, snapshot) = mcp.call("output_snapshot", json!({"fixture": 1, "attrs": ["pan"]}));
+    let address = snapshot["first_address"].as_u64().unwrap() as usize;
+    let pan = snapshot["values"]["pan"].as_u64().or_else(|| snapshot["values"]["pan"][0].as_u64()).unwrap();
+    assert_eq!(pan, 90, "{snapshot}");
+    let frame = first_preview_frame(&url);
+    assert_eq!(frame.len(), 512);
+    assert_eq!(u64::from(frame[address - 1]), pan, "プレビューの値が最終の出力と違う");
+
+    // 止めるのはプレビューのみで、本体は動き続ける
+    let (failed, r) = mcp.call("preview", json!({"action": "stop"}));
+    assert!(!failed && r["stopped"] == true, "{r}");
+    let (_, status) = mcp.call("preview", json!({"action": "status"}));
+    assert_eq!(status["running"], false);
+    let (failed, r) = mcp.call("preview", json!({"action": "close"}));
+    assert!(failed && r.as_str().is_some_and(|m| m.contains("action must be")), "{r}");
+    let (failed, _) = mcp.call("status", json!({}));
+    assert!(!failed, "本体は止まらない");
+}
