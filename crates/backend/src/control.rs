@@ -238,8 +238,9 @@ impl Server {
             "preview_open"=>{
                 let failed=app.open_preview()?;
                 let mut info=app.preview_info();
-                info["window_opened"]=json!(failed.is_none());
-                if let Some(e)=failed {info["window_error"]=json!(e.to_string());}
+                // 分かるのはブラウザを起動できたかまで。画面が表示されたかは clients で確かめる
+                info["browser_started"]=json!(failed.is_none());
+                if let Some(e)=failed {info["browser_error"]=json!(e.to_string());}
                 Ok(info)
             },
             "preview_stop"=>Ok(json!({"stopped":app.stop_preview()})),

@@ -40,7 +40,7 @@
 | `schema` | 設定の形・現在値・読み取り専用の項目・使える操作の一覧。`entity` が必須。`project`(設定全体)は大きいため、既定では対象の一覧・使える操作・値の範囲だけを返し、形と現在値は `full: true` のときだけ返す |
 | `edit` | 設定の編集。`dry_run: true` で事前に検証できる。割り当て(binding)を編集したときだけ、割り当ての一覧を返す |
 | `project_save` | 現在の設定をファイルに保存する |
-| `preview` | コモンズ1 の会場の [3D プレビュー](features.md#3d-プレビュー)。`action` で `status`・`start`・`open`・`stop` を選ぶ。`ctl preview` と同一の操作で、`start` は URL を返すのみ、`open` はブラウザのウィンドウも開く。`stop` はプレビューのサーバーのみを止め、本体は止めない |
+| `preview` | コモンズ1 の会場の [3D プレビュー](features.md#3d-プレビュー)。`action` で `status`・`start`・`open`・`stop` を選ぶ。`ctl preview` と同一の操作で、`start` は URL を返すのみ、`open` はブラウザのウィンドウも開く。`open` の `browser_started` はブラウザを起動できたかのみを表し、表示されたかは `status` の `clients` で確認する。`stop` はプレビューのサーバーのみを止め、本体は止めない |
 
 ## 安全面
 
