@@ -75,7 +75,7 @@ type Labeled = (String, Action);
 /// APC mini mk2 の割り当てを、おすすめの配置に置き換える(APC以外のMIDI機器やOSCだけの割り当ては残す)。
 /// LEDバーの模様・ムービング用のエフェクトは、無ければ足す
 pub fn apply(p: &mut Project, lib: &Library) -> Report {
-    let mut r = Report { presets: crate::pixel::add_face_presets(p), ..Report::default() };
+    let mut r = Report::default();
 
     // ピクセルを持つ機材(LEDバー)と、それ以外の機種
     let mut bars: Vec<(u32, String)> = Vec::new();
@@ -92,6 +92,10 @@ pub fn apply(p: &mut Project, lib: &Library) -> Report {
         if !list.iter().any(|k| k.profile == f.profile) {
             list.push(Kind { profile: f.profile.clone(), name: prof.name.clone(), mode: mode.clone() });
         }
+    }
+    // LEDバーの模様は、ピクセルを持つ機材があるときだけ追加する
+    if !bars.is_empty() {
+        r.presets = crate::pixel::add_face_presets(p);
     }
     let bar_sel = if bars.is_empty() { None } else { Some(bar_group(p, &bars)) };
 
@@ -385,7 +389,6 @@ pub fn apply(p: &mut Project, lib: &Library) -> Report {
 /// 数字=LEDバーの模様(9/0でセットを切り替え) / QWERTY=動きの形と大きさ / ASDF=1周の長さ・揃え方・ゴボとカラー /
 /// ZXCV=押している間だけのアクセント・色の入れ替え・暗転 と ムービングの向き。戻り値=置いた数
 pub fn apply_keys(p: &mut Project, lib: &Library) -> usize {
-    crate::pixel::add_face_presets(p);
     p.bindings.retain(|b| !b.trigger.is_some_and(|t| t.kind == TriggerKind::Key));
     let mut n = 0;
     let mut put = |p: &mut Project, row: usize, col: usize, page: Option<u8>, name: String, action: Action| {
@@ -404,6 +407,7 @@ pub fn apply_keys(p: &mut Project, lib: &Library) -> usize {
 
     // 数字の段: LEDバーの模様(セットごとに1〜8)
     if bars {
+        crate::pixel::add_face_presets(p);
         for (set, fs) in FACE_SETS.iter().enumerate() {
             for (col, fx) in fs.presets.iter().enumerate() {
                 put(p, 0, col, Some(set as u8), fx.name.to_string(), Action::Effect { name: fx.name.into(), mode: PadMode::Toggle });

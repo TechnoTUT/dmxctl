@@ -45,11 +45,24 @@ impl crate::host::Host {
             Ok(())
         };
         let mut project:Project=serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
+        // 起動と同じく、右端のフェーダーに全体光量を割り当てる(まだ作っていなければ)
+        project.seed_master_binding();
+        // 読み込みと同じく、使えないのに有効なエフェクトは無効に戻す
+        let disabled=project.disable_unusable_effects(&dmxctl_core::engine::lock(&self.core).lib.clone());
+        if !disabled.is_empty() {eprintln!("{}",json!({"warning":"effects with no usable attribute or pixels were disabled","effects":disabled}));}
         let previous={
             let core=dmxctl_core::engine::lock(&self.core);
             ensure_idle(&core)?;
             project.next_binding_id=project.next_binding_id.max(core.project.next_binding_id);
             project.next_id=project.next_id.max(core.project.next_id);
+            // ID が未定の割り当てが、今動いている割り当てと同じ内容なら、その ID を引き継ぐ。
+            // 起動時に作った全体光量の割り当てが、再読み込みで binding:1 から binding:2 に変わらないようにするため
+            let mut used:HashSet<u64>=project.bindings.iter().map(|b|b.id).collect();
+            for b in project.bindings.iter_mut().filter(|b|b.id==0) {
+                let mut key=serde_json::to_value(&*b)?;key["id"]=json!(0);
+                let same=core.project.bindings.iter().find(|o|!used.contains(&o.id) && {let mut v=serde_json::to_value(o).unwrap_or_default();v["id"]=json!(0);v==key});
+                if let Some(old)=same {b.id=old.id;used.insert(old.id);}
+            }
             project.ensure_binding_ids();
             // GUIの「読み込み」は今までどおり厳しい検証をしない(GUIで保存したファイルを読み戻せるように)
             check(&core,&project)?;
