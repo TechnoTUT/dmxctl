@@ -171,7 +171,12 @@ fn latest_frames(core: &Shared, counters: &Counters, seen: u64) -> Option<(u64, 
         Err(std::sync::TryLockError::WouldBlock) => return None,
     };
     counters.reads.fetch_add(1, Ordering::SeqCst);
-    (c.rt.frame_id != seen).then(|| (c.rt.frame_id, c.rt.frames.clone()))
+    if c.rt.frame_id == seen {
+        return None;
+    }
+    // 機材の無いユニバースは送らない。ユニバース0は、機材が無くても dmxsim の配置が使うため送る
+    let used = c.project.fixtures.iter().map(|f| f.universe + 1).max().unwrap_or(1);
+    Some((c.rt.frame_id, c.rt.frames.iter().take(used).copied().collect()))
 }
 
 /// dmxsim の server.mjs と同じ形式で送る。`event: dmx` は「ユニバース番号 base64」、`event: status` は受信状況の JSON
@@ -190,10 +195,10 @@ fn stream_events(stream: &mut TcpStream, core: &Shared, stop: &AtomicBool, count
             seen = id;
             last_frame = Some(Instant::now());
             let mut msg = String::new();
+            packets += 1;
             for (u, frame) in frames.iter().enumerate() {
                 if sent.get(u) != Some(frame) {
                     msg.push_str(&format!("event: dmx\ndata: {u} {}\n\n", base64(frame)));
-                    packets += 1;
                 }
             }
             sent = frames;
