@@ -158,3 +158,48 @@ fn streams_guarded_frames_only_while_open() {
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(server.reads(), reads, "閉じた後も Core を借りている");
 }
+
+/// dmxsim の配置と同じパッチのプロジェクト
+fn matching_project(lib: &Library) -> Project {
+    let mut p = Project::starter(lib);
+    p.fixtures.clear();
+    let patch: serde_json::Value = serde_json::from_slice(crate::preview::asset("/config/patch.json").unwrap()).unwrap();
+    for f in patch["fixtures"].as_array().unwrap() {
+        let profile = match f["profile"].as_str().unwrap() {
+            "user/glp-185l" => "glint/glp-185l",
+            "user/twinkle-ball" => "stage-evolution/twinkle-ball-dmx",
+            other => other,
+        };
+        p.add_fixture(lib, profile).expect("機材を追加できない");
+        let fx = p.fixtures.last_mut().unwrap();
+        fx.name = f["name"].as_str().unwrap().into();
+        fx.universe = f["universe"].as_u64().unwrap() as usize;
+        fx.address = f["address"].as_u64().unwrap() as u16;
+    }
+    p
+}
+
+#[test]
+fn reports_patch_mismatches() {
+    if !PREVIEW_BUILT {
+        return;
+    }
+    let (lib, _) = Library::load(Path::new("none"));
+    let mut p = matching_project(&lib);
+    assert_eq!(crate::preview::patch_mismatches(&p, &lib), Vec::<String>::new());
+
+    // アドレスがずれると、dmxctl 側と dmxsim 側の両方を知らせる
+    let name = p.fixtures[0].name.clone();
+    p.fixtures[0].address = 400;
+    let found = crate::preview::patch_mismatches(&p, &lib);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].contains(&name) && found[0].contains("U1 @400"), "{found:?}");
+    assert!(found[1].contains("パッチにありません"), "{found:?}");
+
+    // モードの違いを知らせる
+    let mut p = matching_project(&lib);
+    let i = p.fixtures.iter().position(|f| f.profile == "stage-evolution/minispot30").unwrap();
+    p.fixtures[i].mode = 1;
+    let found = crate::preview::patch_mismatches(&p, &lib);
+    assert!(found.iter().any(|m| m.contains("11ch") && m.contains("9ch")), "{found:?}");
+}

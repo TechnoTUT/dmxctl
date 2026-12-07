@@ -247,6 +247,78 @@ fn base64(data: &[u8]) -> String {
     out
 }
 
+/// dmxsim の機種名と dmxctl の機材定義の名前の対応。dmxsim 独自の名前を付けた機種のみ
+const PROFILE_NAMES: &[(&str, &str)] = &[("user/glp-185l", "glint/glp-185l"), ("user/twinkle-ball", "stage-evolution/twinkle-ball-dmx")];
+
+/// dmxsim の機種名を dmxctl の機材定義の名前にする
+fn dmxctl_profile(sim: &str) -> &str {
+    PROFILE_NAMES.iter().find(|(s, _)| *s == sim).map_or(sim, |(_, d)| *d)
+}
+
+/// dmxsim の配置 config/patch.json の機材
+struct SimFixture {
+    name: String,
+    profile: String,
+    universe: usize,
+    address: u16,
+    channels: usize,
+}
+
+/// 埋め込んだファイルは変わらないため、読むのは最初の1回のみ
+fn sim_fixtures() -> &'static [SimFixture] {
+    static CACHE: std::sync::OnceLock<Vec<SimFixture>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(read_sim_fixtures)
+}
+
+fn read_sim_fixtures() -> Vec<SimFixture> {
+    let parse = |path| asset(path).and_then(|b| serde_json::from_slice::<serde_json::Value>(b).ok());
+    let (Some(patch), Some(profiles)) = (parse("/config/patch.json"), parse("/config/profiles.json")) else { return Vec::new() };
+    let Some(list) = patch["fixtures"].as_array() else { return Vec::new() };
+    list.iter()
+        .filter_map(|f| {
+            let profile = f["profile"].as_str()?;
+            Some(SimFixture {
+                name: f["name"].as_str().unwrap_or("").to_string(),
+                profile: dmxctl_profile(profile).to_string(),
+                universe: f["universe"].as_u64().unwrap_or(0) as usize,
+                address: f["address"].as_u64()? as u16,
+                channels: profiles[profile]["channels"].as_array().map_or(0, |c| c.len()),
+            })
+        })
+        .collect()
+}
+
+/// dmxctl のパッチと dmxsim の配置が一致しない点を、画面に表示する文で返す。
+/// 3D プレビューは dmxsim の配置どおりに表示するため、一致しない機材は表示されないか、異なる値で表示される
+pub fn patch_mismatches(project: &dmxctl_core::project::Project, lib: &dmxctl_core::fixture::Library) -> Vec<String> {
+    if !PREVIEW_BUILT {
+        return Vec::new();
+    }
+    let sims = sim_fixtures();
+    let mut used = vec![false; sims.len()];
+    let mut found = Vec::new();
+    for fx in &project.fixtures {
+        let at = format!("U{} @{}", fx.universe + 1, fx.address);
+        if !sims.iter().any(|s| s.profile == fx.profile) {
+            found.push(format!("「{}」は 3D プレビューが対応していない機種のため、表示されません", fx.name));
+            continue;
+        }
+        let Some(i) = sims.iter().position(|s| s.profile == fx.profile && s.universe == fx.universe && s.address == fx.address) else {
+            found.push(format!("「{}」{at} は 3D プレビューの配置にないため、表示されません", fx.name));
+            continue;
+        };
+        used[i] = true;
+        let channels = lib.mode(&fx.profile, fx.mode).map_or(0, |m| m.channels.len());
+        if channels != sims[i].channels {
+            found.push(format!("「{}」{at} のモードは {channels}ch ですが、3D プレビューは {}ch として表示します", fx.name, sims[i].channels));
+        }
+    }
+    for (s, _) in sims.iter().zip(&used).filter(|(_, used)| !**used) {
+        found.push(format!("3D プレビューの「{}」U{} @{} に対応する機材がパッチにありません", s.name, s.universe + 1, s.address));
+    }
+    found
+}
+
 #[cfg(test)]
 mod unit {
     use super::*;
