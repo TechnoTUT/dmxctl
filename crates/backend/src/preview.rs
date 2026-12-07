@@ -319,6 +319,58 @@ pub fn patch_mismatches(project: &dmxctl_core::project::Project, lib: &dmxctl_co
     found
 }
 
+/// Chrome 系のブラウザで、アドレスバーの無い独立したウィンドウとして開く。見つからなければ既定のブラウザで開く
+pub fn open_window(url: &str) -> std::io::Result<()> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    if let Some(browser) = chrome_candidates(&path).into_iter().find(|p| p.is_file()) {
+        let mut cmd = std::process::Command::new(browser);
+        cmd.arg(format!("--app={url}")).arg("--new-window");
+        return spawn_detached(cmd);
+    }
+    let mut cmd = if cfg!(target_os = "macos") {
+        std::process::Command::new("open")
+    } else if cfg!(windows) {
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/C", "start", ""]);
+        c
+    } else {
+        std::process::Command::new("xdg-open")
+    };
+    cmd.arg(url);
+    spawn_detached(cmd)
+}
+
+/// 起動したブラウザは待たない。終了の回収のみを別のスレッドで行い、ゾンビのプロセスを残さない
+fn spawn_detached(mut cmd: std::process::Command) -> std::io::Result<()> {
+    use std::process::Stdio;
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    let _ = std::thread::Builder::new().name("preview-browser".into()).spawn(move || child.wait());
+    Ok(())
+}
+
+/// Chrome・Edge・Chromium の実行ファイルの候補。Linux は PATH から、macOS と Windows は既定のインストール先から探す
+fn chrome_candidates(path: &std::ffi::OsStr) -> Vec<std::path::PathBuf> {
+    use std::path::PathBuf;
+    if cfg!(target_os = "macos") {
+        return ["Google Chrome", "Microsoft Edge", "Chromium"]
+            .iter()
+            .map(|app| PathBuf::from(format!("/Applications/{app}.app/Contents/MacOS/{app}")))
+            .collect();
+    }
+    if cfg!(windows) {
+        let mut found = Vec::new();
+        for var in ["ProgramFiles", "ProgramFiles(x86)", "LocalAppData"] {
+            if let Some(base) = std::env::var_os(var).map(PathBuf::from) {
+                found.push(base.join(r"Google\Chrome\Application\chrome.exe"));
+                found.push(base.join(r"Microsoft\Edge\Application\msedge.exe"));
+            }
+        }
+        return found;
+    }
+    let names = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "microsoft-edge-stable"];
+    names.iter().flat_map(|name| std::env::split_paths(path).map(move |dir| dir.join(name))).collect()
+}
+
 #[cfg(test)]
 mod unit {
     use super::*;
@@ -330,6 +382,15 @@ mod unit {
         assert_eq!(base64(b"fo"), "Zm8=");
         assert_eq!(base64(b"foo"), "Zm9v");
         assert_eq!(base64(&[0, 255, 128, 1]), "AP+AAQ==");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn finds_chrome_in_path() {
+        let dirs = std::env::join_paths(["/opt/a", "/usr/bin"]).unwrap();
+        let found = chrome_candidates(&dirs);
+        assert_eq!(found[0], std::path::Path::new("/opt/a/google-chrome"));
+        assert!(found.contains(&std::path::PathBuf::from("/usr/bin/chromium")));
     }
 
     #[test]
