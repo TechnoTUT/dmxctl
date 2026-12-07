@@ -233,6 +233,16 @@ impl Server {
                 Ok(state)
             }
             "version"=>Ok(engine::lock(&app.core).version()),
+            "preview_status"=>Ok(app.preview_info()),
+            "preview_start"=>{app.start_preview()?;Ok(app.preview_info())},
+            "preview_open"=>{
+                let failed=app.open_preview()?;
+                let mut info=app.preview_info();
+                info["window_opened"]=json!(failed.is_none());
+                if let Some(e)=failed {info["window_error"]=json!(e.to_string());}
+                Ok(info)
+            },
+            "preview_stop"=>Ok(json!({"stopped":app.stop_preview()})),
             "clock"=>{let core=engine::lock(&app.core);Ok(json!({"frame":core.rt.frame_id,"beat":core.rt.beat,"session":core.rt.session,
                 "emergency":engine::EMERGENCY.load(Ordering::SeqCst)}))},
             "schema" => {
@@ -474,7 +484,7 @@ pub fn request_with_timeout(address:SocketAddr,value:&Value,timeout:Duration)->a
 /// 送り直しても影響の無い問い合わせか(読み取りだけのもの)。待機・監視で繰り返し送るのは、これらだけ。
 /// `trace_result` は結果を受け取ると本体の枠を空けるが、送り直しても「もう無い」というエラーになるだけで、操作は起きない
 fn retry_safe(value:&Value)->bool {
-    matches!(value["op"].as_str(),Some("clock"|"check"|"trace_result"|"status"|"version"|"output"|"fixtures"|"controls"|"schema"|"inspect"|"profile_list"|"project_diff"))
+    matches!(value["op"].as_str(),Some("clock"|"check"|"trace_result"|"status"|"version"|"preview_status"|"output"|"fixtures"|"controls"|"schema"|"inspect"|"profile_list"|"project_diff"))
 }
 
 struct Reusable { address:SocketAddr, stream:TcpStream, used:Instant }
@@ -550,6 +560,10 @@ pub fn client(args: &[String]) -> anyhow::Result<()> {
         ["status"] => json!({"op":"status"}),
         ["inspect"] => json!({"op":"inspect"}),
         ["stop"] => json!({"op":"stop"}),
+        ["preview",op] => {
+            ensure!(["status","start","open","stop"].contains(op),"unknown preview command: {op}");
+            json!({"op":format!("preview_{op}")})
+        }
         ["fixture","list"] => json!({"op":"fixtures"}),
         ["button","list"] => json!({"op":"controls"}),
         ["button",event,id] => {

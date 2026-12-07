@@ -341,6 +341,25 @@ impl Host {
         Ok(failed)
     }
 
+    /// 3D プレビューのサーバーを止める。開いている画面は受信が切れる
+    pub fn stop_preview(&mut self) -> bool {
+        self.preview_status.clear();
+        self.preview.take().is_some()
+    }
+
+    /// 3D プレビューの状態。CLI の `preview status` が返す
+    pub fn preview_info(&self) -> serde_json::Value {
+        let core = lock(&self.core);
+        serde_json::json!({
+            "available": !self.is_client(),
+            "built": crate::preview::PREVIEW_BUILT,
+            "running": self.preview.is_some(),
+            "url": self.preview.as_ref().map(|p| p.url()),
+            "clients": self.preview.as_ref().map_or(0, |p| p.clients()),
+            "patch_mismatches": crate::preview::patch_mismatches(&core.project, &core.lib),
+        })
+    }
+
     /// クライアントの接続の状態(クライアントでなければNone)
     pub fn client_status(&self) -> Option<(bool, String)> {
         self.client.as_ref().map(|c| (c.connected(), c.status()))
