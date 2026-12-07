@@ -9,8 +9,9 @@ set -euo pipefail
 # 操作パネルが未ビルドの配布物を作らないよう、npm が無いときはエラーにする
 export DMXCTL_REQUIRE_WEB=1
 cd "$(dirname "$0")/.."
-# NDIのクレート(サブモジュール moip-engine/)が無ければ取ってくる(--recursive を付けずに clone したとき)
+# サブモジュールの NDI のクレート moip-engine/ と 3D プレビューの dmxsim/ が無ければ取得する。--recursive を付けずに clone したときのため
 [ -f moip-engine/ndi/Cargo.toml ] || git submodule update --init moip-engine
+[ -f dmxsim/public/index.html ] || git submodule update --init dmxsim
 
 APP_NAME="DMX Controller"
 OUT="dist/mac"
