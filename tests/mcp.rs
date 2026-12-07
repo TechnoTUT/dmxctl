@@ -250,3 +250,50 @@ fn project_schema_summary_fits_when_full_schema_exceeds_the_control_limit() {
     assert!(result.get("schema").is_none() && result.get("current").is_none(), "{result}");
     assert!(result["entities"].is_array() && result["commands"].is_object() && result["rules"].is_object(), "{result}");
 }
+
+#[test]
+fn an_mcp_client_reads_settings_and_replays_inputs() {
+    let serve = Serve::start("settings", |_| {});
+    let mut mcp = Mcp::start(&serve.address);
+    mcp.rpc("initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}));
+
+    // 設定の一覧は index・id・名前だけ。1件は project.json と同じ形で取得する
+    let (failed, list) = mcp.call("entity_list", json!({"entity": "fixture"}));
+    assert!(!failed, "{list}");
+    let first = &list[0];
+    assert!(first["index"] == 0 && first["id"].is_u64() && first.get("data").is_none(), "{list}");
+    let (failed, fixture) = mcp.call("entity_get", json!({"entity": "fixture", "key": first["id"]}));
+    assert!(!failed && fixture["index"] == 0 && fixture["data"]["limits"]["pan"] == json!([20, 90]), "{fixture}");
+    let (failed, r) = mcp.call("entity_get", json!({"entity": "scene", "key": "存在しないシーン"}));
+    assert!(failed, "{r}");
+
+    // 機材定義は既定で要約、id を指定すると全体
+    let (failed, profiles) = mcp.call("profile_list", json!({}));
+    assert!(!failed, "{profiles}");
+    let profile = &profiles[0];
+    assert!(profile["id"].is_string() && profile["modes"][0]["channels"].is_u64(), "{profile}");
+    let (failed, full) = mcp.call("profile_list", json!({"id": profile["id"]}));
+    assert!(!failed && full["modes"][0]["channels"].is_array(), "{full}");
+    let (failed, r) = mcp.call("profile_list", json!({"id": "user/存在しない"}));
+    assert!(failed && r.as_str().is_some_and(|m| m.contains("profile not found")), "{r}");
+
+    // 保存前の編集は、保存済みのファイルとの差分に出る
+    let (failed, r) = mcp.call("project_diff", json!({}));
+    assert!(!failed && r["changes"] == json!([]), "{r}");
+    let (failed, r) = mcp.call("edit", json!({"operations": [{"entity": "scene", "op": "capture", "data": {"name": "MCP差分"}}]}));
+    assert!(!failed, "{r}");
+    let (failed, r) = mcp.call("project_diff", json!({}));
+    assert!(!failed && r["changes"].as_array().is_some_and(|c| !c.is_empty()), "{r}");
+    let (failed, r) = mcp.call("entity_list", json!({"entity": "scene", "query": "MCP差分"}));
+    assert!(!failed && r.as_array().is_some_and(|s| s.len() == 1), "{r}");
+
+    // 入力の再現は ctl input と同じ確認を通る
+    let (failed, r) = mcp.call("input_key", json!({"number": 16, "pressed": true, "hold_ms": 100}));
+    assert!(!failed, "{r}");
+    let (failed, r) = mcp.call("input_midi", json!({"kind": "Note", "channel": 16, "number": 40, "value": 127}));
+    assert!(failed, "MIDI のチャンネルは0〜15: {r}");
+    let (failed, r) = mcp.call("input_osc", json!({"address": "/dmx/bpm", "args": [128]}));
+    assert!(!failed, "{r}");
+    let (failed, r) = mcp.call("input_osc", json!({"address": "/dmx/laser", "args": [1]}));
+    assert!(failed && r.as_str().unwrap_or("").contains("laser"), "レーザーの合図は送れない: {r}");
+}
