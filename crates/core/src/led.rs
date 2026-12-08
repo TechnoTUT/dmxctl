@@ -221,7 +221,9 @@ pub fn is_active(core: &Core, action: &Action) -> bool {
         },
         Action::Arm { sel, .. } => {
             let idx = core.resolve(sel);
-            !idx.is_empty() && idx.iter().all(|&i| core.project.fixtures[i].armed)
+            let needs: Vec<usize> = idx.iter().copied().filter(|&i| core.lib.get(&core.project.fixtures[i].profile).is_some_and(|p| p.needs_arm)).collect();
+            let watched = if needs.is_empty() { &idx } else { &needs };
+            !watched.is_empty() && watched.iter().all(|&i| core.project.fixtures[i].armed)
         }
         Action::LiveColor { role, source } => {
             let cfg = &core.project.ndi;

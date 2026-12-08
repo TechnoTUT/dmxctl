@@ -319,6 +319,15 @@ fn replacing_library_keeps_values_by_attr() {
 }
 
 #[test]
+fn arm_indicator_ignores_fixtures_that_do_not_need_arm() {
+    let mut c = core();
+    let arm = Action::Arm { sel: Selector::All, mode: PadMode::Toggle };
+    assert!(!crate::led::is_active(&c, &arm));
+    c.project.fixtures[1].armed = true;
+    assert!(crate::led::is_active(&c, &arm), "ARM が要る機材がすべて ARMED なら点灯扱いになる");
+}
+
+#[test]
 fn osc_nan_values_do_not_panic_or_bypass_master_and_resync_clears_accent() {
     use crate::io::osc::{Arg, Message};
     let mut c = core();
