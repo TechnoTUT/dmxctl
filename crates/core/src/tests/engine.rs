@@ -317,3 +317,12 @@ fn replacing_library_keeps_values_by_attr() {
     assert_eq!(fx.values[m.find_attr("dimmer").unwrap()], 180);
     assert_eq!(fx.values[m.find_attr("gobo").unwrap()], 12);
 }
+
+#[test]
+fn arm_indicator_ignores_fixtures_that_do_not_need_arm() {
+    let mut c = core();
+    let arm = Action::Arm { sel: Selector::All, mode: PadMode::Toggle };
+    assert!(!crate::led::is_active(&c, &arm));
+    c.project.fixtures[1].armed = true;
+    assert!(crate::led::is_active(&c, &arm), "ARM が要る機材がすべて ARMED なら点灯扱いになる");
+}

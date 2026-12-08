@@ -707,6 +707,12 @@ impl App {
 impl App {
     /// 1フレームぶんの画面。cpu_usage は前のフレームのCPU時間(秒。分からなければNone)
     pub fn frame(&mut self, ui: &mut egui::Ui, cpu_usage: Option<f32>) {
+        // レーザータブの「押下中のみ出力」を押したままタブを替えたりフォーカスを失ったりしたら、離したことにする
+        // (eframe・KMSDRM の両方を通る App::frame で確実に止める)
+        if self.laser_gui_hold && (!window_focused(ui.ctx()) || !ui.input(|i| i.pointer.any_down())) {
+            self.laser_gui_hold = false;
+            dmxctl_core::engine::lock(&self.host.core).live(dmxctl_core::live::LiveOp::SetLaserHold { on: false });
+        }
         self.host.control_tick();
         self.follow_host();
         self.connect_dialog(ui.ctx());
@@ -759,11 +765,6 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        // レーザータブの「押下中のみ出力」を押したままタブを替えても、離したら止める
-        if self.laser_gui_hold && !ui.input(|i| i.pointer.any_down()) {
-            self.laser_gui_hold = false;
-            dmxctl_core::engine::lock(&self.host.core).live(dmxctl_core::live::LiveOp::SetLaserHold { on: false });
-        }
         self.frame(ui, frame.info().cpu_usage);
     }
 
