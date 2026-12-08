@@ -336,3 +336,15 @@ fn osc_nan_values_do_not_panic_or_bypass_master_and_resync_clears_accent() {
     assert_eq!(c.rt.flash, None);
     assert_eq!(c.rt.accent_until, None);
 }
+
+#[test]
+fn safe_frames_clears_overhanging_fixture_slots_up_to_512() {
+    let mut c = core();
+    c.project.fixtures[1].address = 505;
+    c.project.fixtures[1].armed = true;
+    c.rt.laser_latch = true;
+    c.render();
+    assert_eq!(c.rt.frames[0][504], 255, "512ch を跨ぐレーザーの先頭スロットが出力される");
+    let safe = c.safe_frames();
+    assert_eq!(safe[0][504], 0, "safe_frames でも 512 までのチャンネルは安全値になる");
+}

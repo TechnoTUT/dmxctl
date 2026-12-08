@@ -617,7 +617,7 @@ impl Host {
         }
     }
 
-    /// 終了時は先にブラックアウトを数フレーム送ってから止める(レーザーを出しっぱなしにしない)
+    /// 終了時は先に入力と通信を止めてからブラックアウトを数フレーム送り、安全に停止する
     pub fn shutdown(&mut self) {
         if self.shutdown_done { return; }
         self.shutdown_done = true;
@@ -627,19 +627,20 @@ impl Host {
             self.client = None;
             return;
         }
+        let saved_midi = self.midi.connected.clone().unwrap_or_default();
         self.remote = None;
-        {
-            let mut c = lock(&self.core);
-            c.rt.blackout = true;
-            if self.launch.inputs { c.project.midi_input = self.midi.connected.clone().unwrap_or_default(); }
-        }
-        std::thread::sleep(Duration::from_millis(200));
         self.osc = None;
         self.web = None;
         self.ndi = None;
         lock(&self.core).rt.link = None;
         self.midi.disconnect_clock();
         self.midi.disconnect();
+        {
+            let mut c = lock(&self.core);
+            c.rt.blackout = true;
+            if self.launch.inputs { c.project.midi_input = saved_midi; }
+        }
+        std::thread::sleep(Duration::from_millis(200));
         if let Some(engine) = self.engine.as_mut() {
             engine.stop();
         }
@@ -648,5 +649,11 @@ impl Host {
             let _ = server.finish_recording(self);
         }
         if self.launch.autosave { self.save(); }
+    }
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        self.shutdown();
     }
 }
