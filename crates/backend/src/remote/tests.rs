@@ -2,9 +2,13 @@ use super::*;
 use dmxctl_core::engine::Core;
 use dmxctl_core::project::{Action, Binding, PadMode, Selector};
 
-fn wait(mut f: impl FnMut() -> bool) -> bool {
+fn wait(f: impl FnMut() -> bool) -> bool {
+    wait_for(Duration::from_secs(5), f)
+}
+
+fn wait_for(limit: Duration, mut f: impl FnMut() -> bool) -> bool {
     let t = Instant::now();
-    while t.elapsed() < Duration::from_secs(5) {
+    while t.elapsed() < limit {
         if f() {
             return true;
         }
@@ -238,10 +242,12 @@ fn device_lists_and_profiles_go_through_the_server() {
     let server = RemoteServer::start(server_core.clone(), dmxctl_core::wake::Wake::none(), "127.0.0.1:0".parse().unwrap(), false).unwrap();
     let (core, client) = client(&server);
     // つないだときに、サーバーのPCの機器の一覧が届く
-    assert!(wait(|| client.devices().is_some()));
+    // 機器の一覧づくり(シリアル・MIDI の列挙)は、テストを並べて動かすと数秒かかることがある
+    let devices = Duration::from_secs(20);
+    assert!(wait_for(devices, || client.devices().is_some()));
     let (count, _) = client.devices().unwrap();
     client.request_devices();
-    assert!(wait(|| client.devices().is_some_and(|(n, _)| n > count)));
+    assert!(wait_for(devices, || client.devices().is_some_and(|(n, _)| n > count)));
     // クライアントで保存した機材定義は、サーバーのフォルダに入り、クライアントにも配られる
     // 安全の設定が無い定義なら、クライアントから作って消せる
     let mut profile = (*lock(&core).lib.profiles[0]).clone();
