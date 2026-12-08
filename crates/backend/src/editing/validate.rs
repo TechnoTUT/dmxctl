@@ -65,17 +65,38 @@ fn overwritten_slots(project:&Project,lib:&Library,emergency:bool)->std::collect
     out
 }
 
-/// 出力の送り先(届く機器)。送るときと同じ規則で決める。sACN の優先度のように、送り先を変えない設定は含めない
+/// オートのプリセットでレーザー出力を有効にするフレーズの集合(プリセット名, フレーズ名)
+fn auto_laser_looks(project: &Project) -> std::collections::BTreeSet<(&str, &str)> {
+    project.auto.presets.iter()
+        .flat_map(|preset| preset.looks.iter().filter(|(_, look)| look.laser).map(move |(key, _)| (preset.name.as_str(), key.as_str())))
+        .collect()
+}
+
+/// シリアルポート名の表記ゆれ(相対パス・シンボリックリンク・Windows の大文字小文字や `\\.\` 接頭辞)を揃える
+fn canonical_serial(port: &str) -> String {
+    let trimmed = port.trim();
+    if let Ok(canonical) = std::fs::canonicalize(trimmed) {
+        return canonical.to_string_lossy().into_owned();
+    }
+    if cfg!(windows) {
+        let stripped = trimmed.strip_prefix(r"\\.\").unwrap_or(trimmed);
+        return stripped.to_ascii_lowercase();
+    }
+    let mut cleaned = trimmed.replace("/./", "/");
+    while cleaned.contains("//") {
+        cleaned = cleaned.replace("//", "/");
+    }
+    cleaned
+}
+
+/// 出力の送り先(届く機器)。Art-Net と sACN はブロードキャスト・マルチキャスト・優先度で同じ物理ユニバースに届くため、ユニバース番号で比較する
 fn destination(kind:&OutputKind)->(&'static str,String,u32) {
     match kind {
         // Art-Net のパケットには、ユニバースの下位15ビットだけが入る(`artdmx_packet`)
-        OutputKind::ArtNet{ip,art_universe}=>("artnet",ip.trim().to_string(),(*art_universe & 0x7FFF) as u32),
-        // sACN で IP を指定しないときは、ユニバースから決まるマルチキャストに送る(`Sacn::new`)
-        OutputKind::Sacn{ip,sacn_universe,..}=>{
-            let ip=if ip.trim().is_empty() {dmxctl_core::io::output::sacn_multicast(*sacn_universe).to_string()} else {ip.trim().to_string()};
-            ("sacn",ip,*sacn_universe as u32)
-        }
-        OutputKind::OpenDmxSerial{port}=>("serial",port.trim().to_string(),0),
+        OutputKind::ArtNet{art_universe,..}=>("artnet",String::new(),(*art_universe & 0x7FFF) as u32),
+        // sACN はユニキャストとマルチキャスト・優先度の違いで同じ受信機を上書きしうる
+        OutputKind::Sacn{sacn_universe,..}=>("sacn",String::new(),*sacn_universe as u32),
+        OutputKind::OpenDmxSerial{port}=>("serial",canonical_serial(port),0),
         OutputKind::OpenDmxD2xx{index}=>("d2xx",String::new(),*index),
     }
 }
@@ -111,6 +132,7 @@ pub fn safety_unchanged(old:&Project,new:&Project,lib:&Library)->anyhow::Result<
     // 人が押したときに意図せず ARM されたり、レーザーが出たりするため。画面の割り当ての編集で扱う
     ensure!(safety_bindings(old)?==safety_bindings(new)?,"ARM and laser cue bindings are read-only from CLI (edit them in the GUI)");
     ensure!(arm_targets(old,lib)==arm_targets(new,lib),"fixtures armed by ARM bindings are read-only from CLI (check group membership)");
+    ensure!(auto_laser_looks(new).is_subset(&auto_laser_looks(old)),"auto preset laser cues are read-only from CLI (edit them in the GUI)");
     // 機材の ID が重なると、下の比べ方で同じ ID の別の機材を見てしまう
     let mut ids=HashSet::new();
     ensure!(new.fixtures.iter().all(|f|ids.insert(f.id)),"duplicate fixture id");

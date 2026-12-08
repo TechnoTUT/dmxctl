@@ -177,6 +177,15 @@ impl Core {
 
     /// フレーズの見た目にする(プリセットの画面の「試す」からも)
     pub fn apply_look(&mut self, key: &str, look: &PhraseLook) {
+        self.apply_look_inner(key, look, true);
+    }
+
+    /// フレーズの見た目にするが、レーザーの出力合図(`auto_laser`)は立てない(Web 操作パネル等の遠隔操作用)
+    pub fn apply_look_without_laser(&mut self, key: &str, look: &PhraseLook) {
+        self.apply_look_inner(key, look, false);
+    }
+
+    fn apply_look_inner(&mut self, key: &str, look: &PhraseLook, allow_laser: bool) {
         let entering = self.rt.auto_key != key;
         self.rt.auto_key = key.to_string();
         // ムービング
@@ -204,7 +213,7 @@ impl Core {
         }
         self.rt.wave_color_off = !look.wave_color;
         // レーザー(ARMしたものだけ。このフレーズの間だけ出す)
-        self.rt.auto_laser = look.laser;
+        self.rt.auto_laser = allow_laser && look.laser;
         if !look.wave_color {
             self.rt.osc_rgb = [None, None];
         }
