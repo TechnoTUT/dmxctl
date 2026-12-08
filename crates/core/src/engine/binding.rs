@@ -130,7 +130,12 @@ impl Core {
         let mut n = 0;
         for f in self.project.fixtures.iter_mut() {
             if lib.info(&f.profile, f.mode).is_some_and(|i| !i.pixels.is_empty()) {
-                f.enabled = n < count;
+                let protected = lib.get(&f.profile).is_some_and(|p| p.needs_arm)
+                    || !f.limits.is_empty()
+                    || lib.mode(&f.profile, f.mode).is_some_and(|m| m.channels.iter().any(|c| !c.forbid.is_empty()));
+                if !protected {
+                    f.enabled = n < count;
+                }
                 n += 1;
             }
         }
