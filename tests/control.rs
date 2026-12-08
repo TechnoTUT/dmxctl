@@ -605,3 +605,41 @@ fn blank_lines_busy_replies_and_recording_time() {
     assert!(first_frame["t_ms"].as_u64().unwrap()<1000,"{first_frame}");
     host.stop();
 }
+
+#[test]
+fn preview_clients_start_stream_and_stop_the_preview_server() {
+    let mut host=Running::start();
+    let cli=|args:&[&str]| -> Value {
+        let out=host.cli(args);
+        assert!(out.status.success(),"{}",String::from_utf8_lossy(&out.stderr));
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    let status=cli(&["preview","status"]);
+    assert_eq!((status["available"].clone(),status["running"].clone(),status["clients"].clone()),(json!(true),json!(false),json!(0)));
+    let started=cli(&["preview","start"]);
+    assert_eq!(started["running"],true);
+    let url=started["url"].as_str().unwrap().to_string();
+    assert!(url.starts_with("http://127.0.0.1:"),"{url}");
+    assert_eq!(cli(&["preview","start"])["url"],url.as_str(),"2回目の start で別のサーバーを起動した");
+
+    // 画面を開くと、安全処理後の値が SSE で届く
+    let address=url.trim_start_matches("http://").trim_end_matches('/').to_string();
+    let mut stream=std::net::TcpStream::connect(&address).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    std::io::Write::write_all(&mut stream,format!("GET /events HTTP/1.1\r\nHost: {address}\r\n\r\n").as_bytes()).unwrap();
+    let mut got=String::new();
+    let mut buf=[0u8;4096];
+    while !got.contains("event: dmx\ndata: 0 ") {
+        let n=std::io::Read::read(&mut stream,&mut buf).unwrap();
+        assert!(n>0,"値が届かない: {got}");
+        got.push_str(&String::from_utf8_lossy(&buf[..n]));
+    }
+    assert_eq!(cli(&["preview","status"])["clients"],1);
+
+    assert_eq!(cli(&["preview","stop"])["stopped"],true);
+    assert_eq!(cli(&["preview","status"])["running"],false);
+    assert_eq!(cli(&["preview","stop"])["stopped"],false);
+    let bad=host.cli(&["preview","close"]);
+    assert!(!bad.status.success());
+    host.stop();
+}

@@ -37,7 +37,7 @@ MIDIパッドやパソコンのキーボードで、DMX照明機材を操作す�
 |---|---|
 | [導入と最初の準備](docs/getting-started.md) | ダウンロード、初期設定、バックアップ、別のPCへの移行 |
 | [本番での操作](docs/operation.md) | APC mini mk2・キーボードの配置、ムービングの動き、レーザー |
-| [機能の詳しい説明](docs/features.md) | マップ、パッドのLED・ページ、機材定義、BPM・チェイス、色、LEDバーなど |
+| [機能の詳しい説明](docs/features.md) | マップ、パッドのLED・ページ、機材定義、BPM・チェイス、色、LEDバー、3D プレビューなど |
 | [映像ソフト・DJ機器との連携](docs/integration.md) | Ableton Link、MIDIクロック、OSC、Beat Link Trigger |
 | [オートと常駐](docs/auto.md) | 曲の情報による自動制御、モニターの無い Linux での常駐 |
 | [スマホ・別のPCから操作する](docs/remote.md) | 操作パネル、サーバーとクライアント |
@@ -45,7 +45,7 @@ MIDIパッドやパソコンのキーボードで、DMX照明機材を操作す�
 | [CLI](docs/cli.md) | 起動中のアプリを操作し、DMXの値を検証する。AI や自動テスト向け |
 | [MCP](docs/mcp.md) | Claude Code などの AI のクライアントから、起動中のアプリを操作する |
 | [開発ガイド](docs/development.md) | ソースからのビルド、テスト、コードの構成 |
-| [今後の予定](docs/roadmap.md) | 機能の候補、3Dプレビュー、Model Context Protocol (MCP) |
+| [今後の予定](docs/roadmap.md) | 機能の候補、3D プレビュー、Model Context Protocol (MCP) |
 
 ## 開発
 

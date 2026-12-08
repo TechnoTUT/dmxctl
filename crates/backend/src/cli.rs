@@ -25,6 +25,7 @@ dmxctl ctl input osc --json '{"address":"/dmx/bpm","args":[128]}'
 dmxctl ctl fixture set ID --attr pan --value 80
 dmxctl ctl command --json '{"cmd":"motion","params":{"shape":"Circle"}}'
 dmxctl ctl project save
+dmxctl ctl preview status|start|open|stop
 dmxctl ctl edit --file operations.json [--dry-run]
 dmxctl ctl fixture|group|binding|scene|position|effect|pixel|chase|pair|output|auto_preset list
 dmxctl ctl ENTITY create --json '{...}'

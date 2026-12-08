@@ -43,6 +43,8 @@ impl App {
             }
         });
         ui.add_space(6.0);
+        let open_preview = self.preview_row(ui, core);
+        ui.add_space(6.0);
 
         if core.project.outputs.is_empty() {
             ui.colored_label(WARN, "出力が未設定です。上のボタンから追加してください。");
@@ -159,6 +161,10 @@ impl App {
             core.apply_outputs_changed();
         }
         drop(guard);
+        if open_preview {
+            // 開けなかった理由は host.preview_status に入り、次の描画で表示する
+            let _ = self.host.open_preview();
+        }
 
         if self.host.is_client() {
             // 出力はサーバーのPCで開くので、サーバーの一覧を頼み直す
@@ -184,6 +190,38 @@ impl App {
             c.project.outputs.push(OutputCfg { enabled: true, universe: 0, kind: OutputKind::OpenDmxD2xx { index: 0 } });
             c.apply_outputs_changed();
         }
+    }
+
+    /// 3D プレビューを開くボタンと、パッチが dmxsim の配置と一致しない点の警告。押されたら true
+    fn preview_row(&self, ui: &mut egui::Ui, core: &dmxctl_core::engine::Core) -> bool {
+        let client = self.host.is_client();
+        let mut open = false;
+        crate::theme::card().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let button = ui.add_enabled(!client, egui::Button::new("3D プレビューを開く"));
+                open = button.clicked();
+                let note = if client {
+                    "サーバーに接続している間は利用できません"
+                } else {
+                    "コモンズ1 の会場で、照明の見た目を別ウィンドウに表示します。表示していない間は計算しません"
+                };
+                ui.label(RichText::new(note).small().color(crate::theme::TEXT_DIM));
+            });
+            if !self.host.preview_status.is_empty() {
+                ui.colored_label(WARN, &self.host.preview_status);
+            }
+            if client {
+                return;
+            }
+            let mismatches = dmxctl_backend::preview::patch_mismatches(&core.project, &core.lib);
+            if !mismatches.is_empty() {
+                ui.label(RichText::new("3D プレビューは dmxsim の配置どおりに表示するため、次の機材は実際と異なって見えます").small().color(WARN));
+                for m in &mismatches {
+                    ui.label(RichText::new(format!("・{m}")).small().color(WARN));
+                }
+            }
+        });
+        open
     }
 
     pub fn tab_monitor(&mut self, ui: &mut egui::Ui) {

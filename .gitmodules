@@ -1,3 +1,6 @@
 [submodule "moip-engine"]
 	path = moip-engine
 	url = https://github.com/TechnoTUT/moip-engine
+[submodule "dmxsim"]
+	path = dmxsim
+	url = https://github.com/TechnoTUT/dmxsim

@@ -182,6 +182,29 @@ CLI で機材を削除するときは、その機材を指すグループ・シ�
 
 安全制限のある機材は CLI から削除・再パッチ・有効状態の変更を行えません。ARM、可動範囲、禁止値・安全値の定義、ムービングの校正値も通常の CLI 編集から変更できません。ARM・レーザーの合図の割り当ては、作成・変更・削除のいずれもできず、他の割り当てをこれらに差し替えることもできません。`project reload` / `restore` で、これらの割り当てが異なる設定を読み込むこともできません。既存の安全設定を GUI で変更する操作とは区別しています。
 
+### 3D プレビュー
+
+コモンズ1 の会場の [3D プレビュー](features.md#3d-プレビュー) を、CLI から開閉できます。
+
+```powershell
+./target/debug/dmxctl ctl preview status
+./target/debug/dmxctl ctl preview start
+./target/debug/dmxctl ctl preview open
+./target/debug/dmxctl ctl preview stop
+```
+
+| 操作 | 内容 |
+|---|---|
+| `status` | 状態を返す。`running`・`url`・画面を開いている数 `clients`・dmxsim の配置と一致しない機材 `patch_mismatches`・画面が埋め込まれているか `built`・利用できるか `available` |
+| `start` | プレビュー用のサーバーを起動し、`status` と同じ内容を返す。ウィンドウは開かない。起動済みなら同じ URL を返す |
+| `open` | `start` に加えて、ブラウザのウィンドウを開く。ブラウザを起動できたかを `browser_started` で返し、起動できなかった場合は `browser_error` に理由を入れる。どちらの場合もサーバーは残す |
+| `stop` | サーバーを停止する。開いている画面は受信が切れる。停止したかを `stopped` で返す |
+
+- サーバーは `127.0.0.1` のみで待ち受けます。画面の無い `serve` では、`start` で得た `url` を同じ PC のブラウザで開きます
+- 画面を開いていない間は、値を作成も送信もしません
+- `browser_started` が true でも、ウィンドウが表示されたとは限りません。画面の無い PC ではブラウザが起動直後に終了します。表示されたかは、少し待ってから `status` の `clients` で確認します
+- `dmxctl connect` のクライアントでは利用できず、エラーを返します
+
 ## 独立したシミュレーション
 
 `simulate` / `run` は常駐本体へ接続せず独立して実行します。元の設定ファイルは保存・変更しません。
