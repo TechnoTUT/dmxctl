@@ -40,7 +40,7 @@ spec:
         - sh
         - -ec
         - |
-          if [ ! -f /data/project.json ]; then
+          if [ ! -f /data/project.json ] && [ -f /seed/project.json ]; then
             cp /seed/project.json /data/project.json.seed
             mv /data/project.json.seed /data/project.json
           fi

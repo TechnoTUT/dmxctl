@@ -132,7 +132,11 @@ impl Core {
             }
             LiveOp::SetLaserLatch { on } => self.rt.laser_latch = on,
             LiveOp::SetLaserHold { on } => self.set_laser_hold(on),
-            LiveOp::SetMaster { level } => self.rt.master = level.clamp(0.0, 1.0),
+            LiveOp::SetMaster { level } => {
+                if level.is_finite() {
+                    self.rt.master = level.clamp(0.0, 1.0);
+                }
+            }
             LiveOp::SetColorGlobal { on } => self.rt.color_global = on,
             LiveOp::SetLearn { midi, osc } => {
                 self.rt.learn = midi.filter(|&i| i < self.project.bindings.len());

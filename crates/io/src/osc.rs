@@ -18,8 +18,14 @@ pub enum Arg {
 impl Arg {
     pub fn num(&self) -> Option<f32> {
         match self {
-            Arg::Int(i) => Some(*i as f32),
-            Arg::Float(f) => Some(*f as f32),
+            Arg::Int(i) => {
+                let v = *i as f32;
+                v.is_finite().then_some(v)
+            }
+            Arg::Float(f) => {
+                let v = *f as f32;
+                v.is_finite().then_some(v)
+            }
             Arg::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
             Arg::Str(_) => None,
         }
@@ -70,9 +76,10 @@ fn parse_into(b: &[u8], out: &mut Vec<Message>, depth: u32) {
         let mut pos = 16; // "#bundle\0" + タイムタグ(8バイト)
         while let Some(len) = read_bytes::<4>(b, &mut pos).map(i32::from_be_bytes) {
             let Ok(len) = usize::try_from(len) else { return };
-            let Some(el) = b.get(pos..pos + len) else { return };
+            let Some(end) = pos.checked_add(len) else { return };
+            let Some(el) = b.get(pos..end) else { return };
             parse_into(el, out, depth + 1);
-            pos += len;
+            pos = end;
         }
         return;
     }
@@ -104,8 +111,12 @@ fn parse_message(b: &[u8]) -> Option<Message> {
             'F' => Arg::Bool(false),
             'N' | 'I' => continue,
             'b' => {
-                let n = i32::from_be_bytes(read_bytes(b, &mut pos)?).max(0) as usize;
-                pos = (pos + n + 3) & !3;
+                let n = usize::try_from(i32::from_be_bytes(read_bytes(b, &mut pos)?)).ok()?;
+                let end = pos.checked_add(n)?;
+                if end > b.len() {
+                    return None;
+                }
+                pos = end.checked_add(3)? & !3;
                 continue;
             }
             // 知らない型は、その先が読めないので打ち切る
@@ -198,5 +209,21 @@ impl Drop for OscListener {
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn non_finite_floats_and_oversized_blobs_are_handled_safely() {
+        assert_eq!(Arg::Float(f64::NAN).num(), None);
+        assert_eq!(Arg::Float(f64::INFINITY).num(), None);
+        assert_eq!(Arg::Float(f64::NEG_INFINITY).num(), None);
+        // 不正な巨大 blob 長でもオーバーフローせず安全に無視する
+        let mut pkt = b"/test\0\0\0,b\0\0".to_vec();
+        pkt.extend_from_slice(&i32::MAX.to_be_bytes());
+        assert!(parse(&pkt).is_empty());
     }
 }

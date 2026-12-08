@@ -34,16 +34,15 @@ fn has_safe_values(f:&FixtureInstance,lib:&Library)->bool {
 }
 
 /// 機材がフレームに書くスロット(0始まり)。書かないなら None。出力の処理と同じ条件にする。
-/// 通常の出力(`Core::render`): 使う機材で、値の数がチャンネル数と同じもの。512 を超える分は書かない。
-/// 異常時のフレーム(`Core::safe_frames`): 使わない機材も書く。512 を超える機材は丸ごと書かない
+/// 通常の出力(`Core::render`)と異常時のフレーム(`Core::safe_frames`)のどちらも、512 を超える分は書かない
 fn written_slots(f:&FixtureInstance,lib:&Library,emergency:bool)->Option<std::ops::Range<usize>> {
     let mode=lib.mode(&f.profile,f.mode)?;
     let n=mode.channels.len();
     let base=(f.address as usize).checked_sub(1)?;
-    if f.universe>=NUM_UNIVERSES {return None;}
+    if f.universe>=NUM_UNIVERSES || base>=512 {return None;}
     if emergency {
         lib.info(&f.profile,f.mode)?;
-        (base+n<=512).then_some(base..base+n)
+        Some(base..(base+n).min(512))
     } else {
         (f.enabled && f.values.len()==n).then_some(base..(base+n).min(512))
     }

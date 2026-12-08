@@ -409,7 +409,7 @@ impl App {
 
 /// 出力の状態の文字から、エラーかどうか
 fn output_has_error(status: &str) -> bool {
-    ["エラー", "失敗", "見つかりません", "開けません"].iter().any(|k| status.contains(k))
+    ["エラー", "失敗", "見つかりません", "開けません", "切断", "未接続"].iter().any(|k| status.contains(k))
 }
 
 /// 左上のロゴ。Web 操作パネルのファビコンと同じ図形を、塗りつぶした三角形で描く
@@ -877,4 +877,18 @@ pub fn selector_combo(ui: &mut egui::Ui, salt: &str, sel: &mut Selector, meta: &
         }
     });
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::output_has_error;
+
+    #[test]
+    fn output_error_detection_covers_opendmx_disconnect_states() {
+        assert!(output_has_error("未接続: device not found"));
+        assert!(output_has_error("切断: write error"));
+        assert!(output_has_error("送信エラー: timeout"));
+        assert!(!output_has_error("送信中 → 127.0.0.1 (Art-Net Univ 0)"));
+        assert!(!output_has_error("無効"));
+    }
 }
