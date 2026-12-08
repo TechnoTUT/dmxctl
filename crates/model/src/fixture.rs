@@ -293,7 +293,7 @@ impl Mode {
     fn remap_fine(&mut self, f: impl Fn(usize) -> Option<usize>) {
         for c in &mut self.channels {
             if let Some(n) = c.fine_of {
-                c.fine_of = f(n - 1).map(|x| x + 1);
+                c.fine_of = n.checked_sub(1).and_then(&f).map(|x| x + 1);
             }
         }
     }
@@ -873,5 +873,13 @@ mod tests {
         assert_eq!(lib3.unique_id("My Light"), "user/my_light");
         assert_eq!(lib3.unique_id("新しい機材"), "user/fixture");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn remap_fine_handles_zero_reference_without_underflow() {
+        let mut m = sample_mode();
+        m.channels[1].fine_of = Some(0);
+        m.insert_channel(0, ChannelDef::blank("New", "new", "色"));
+        assert_eq!(m.channels[2].fine_of, None);
     }
 }

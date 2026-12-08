@@ -36,6 +36,9 @@ impl Core {
     }
 
     pub fn set_bpm(&mut self, v: f32) {
+        if !v.is_finite() {
+            return;
+        }
         let v = v.clamp(BPM_MIN, BPM_MAX);
         if (v - self.project.bpm).abs() > 1e-4 {
             self.project.bpm = v;
@@ -108,7 +111,7 @@ impl Core {
             return;
         }
         self.rt.audio_status = format!("検出中 {:.1} BPM(確度 {:.0}%)", est.bpm, est.confidence * 100.0);
-        let locked = self.rt.audio_seen.is_some_and(|t| now.duration_since(t) < Duration::from_secs(5));
+        let locked = self.rt.audio_seen.is_some_and(|t| now.saturating_duration_since(t) < Duration::from_secs(5));
         let cur = self.project.bpm;
         let new = est.bpm.clamp(BPM_MIN, BPM_MAX);
         // 最初は一気に、以降は小さな揺れを無視してなめらかに寄せる(照明の動きが突然変わらないように)
@@ -149,7 +152,7 @@ impl Core {
             }
             ClockMsg::Continue | ClockMsg::Stop => {}
             ClockMsg::Tick => {
-                let stale = c.last.is_none_or(|t| now.duration_since(t) > CLOCK_TIMEOUT);
+                let stale = c.last.is_none_or(|t| now.saturating_duration_since(t) > CLOCK_TIMEOUT);
                 if c.start_pending {
                     c.start_pending = false;
                     c.base = 0.0;
@@ -169,7 +172,7 @@ impl Core {
                     c.times.pop_front();
                 }
                 if c.times.len() >= 7 {
-                    let span = c.times.back().unwrap().duration_since(*c.times.front().unwrap()).as_secs_f64();
+                    let span = c.times.back().unwrap().saturating_duration_since(*c.times.front().unwrap()).as_secs_f64();
                     let per_tick = span / (c.times.len() - 1) as f64;
                     if per_tick > 0.0 {
                         let bpm = ((60.0 / (per_tick * CLOCK_PPQ)) * 10.0).round() / 10.0;
@@ -204,7 +207,7 @@ impl Core {
     /// タップテンポ: 直近のタップの間隔の平均からBPMを決め、拍の位置を叩いたタイミング(最も近い拍)に合わせる。
     /// 2秒以上空いたら数え直す
     pub fn tap_at(&mut self, now: Instant) {
-        if self.rt.taps.last().is_some_and(|t| now.duration_since(*t) > Duration::from_millis(2000)) {
+        if self.rt.taps.last().is_some_and(|t| now.saturating_duration_since(*t) > Duration::from_millis(2000)) {
             self.rt.taps.clear();
         }
         self.rt.taps.push(now);
@@ -212,7 +215,7 @@ impl Core {
             self.rt.taps.remove(0);
         }
         if self.rt.taps.len() >= 2 {
-            let span = now.duration_since(self.rt.taps[0]).as_secs_f64();
+            let span = now.saturating_duration_since(self.rt.taps[0]).as_secs_f64();
             let avg = span / (self.rt.taps.len() - 1) as f64;
             if avg > 0.0 {
                 self.set_bpm((60.0 / avg) as f32);
@@ -240,6 +243,10 @@ impl Core {
         let c = &mut self.rt.clock;
         c.base = -(c.ticks as f64) / CLOCK_PPQ;
         self.rt.beat = 0.0;
+        // 拍を 0 に戻すとアクセントフラッシュの終了拍判定が先送りになるため解除する
+        if self.rt.accent_until.take().is_some() {
+            self.rt.flash = None;
+        }
         // 速さを変えてずれたLEDバーの模様も、小節の頭にそろえ直す
         self.rt.px_offset = 0.0;
     }

@@ -23,7 +23,7 @@ impl Core {
         }
         self.trace_begin();
         // 拍を進める(ウィンドウ移動などで止まった直後に、拍が大きく飛ばないよう上限を付ける)
-        let dt = self.rt.last_beat_t.map(|t| now.duration_since(t).as_secs_f64().min(0.5)).unwrap_or(0.0);
+        let dt = self.rt.last_beat_t.map(|t| now.saturating_duration_since(t).as_secs_f64().min(0.5)).unwrap_or(0.0);
         self.rt.last_beat_t = Some(now);
         self.sync_beat(now, dt);
         self.run_auto(dt);
@@ -33,7 +33,7 @@ impl Core {
         self.run_chases();
         self.advance_fades(now);
         self.trace_stage("automation_and_fades",None,serde_json::Value::Null);
-        let t = (now - self.rt.t0).as_secs_f64();
+        let t = now.saturating_duration_since(self.rt.t0).as_secs_f64();
         let lib = self.lib.clone();
 
         let mut vals: Vec<Vec<u8>> = self.project.fixtures.iter().map(|f| f.values.clone()).collect();
