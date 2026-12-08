@@ -266,6 +266,8 @@ fn tools() -> Vec<Value> {
     ] {
         wait_props[k] = v;
     }
+    let entity = json!({"type": "string", "enum": ENTITIES});
+    let hold_ms = json!({"type": "integer", "minimum": 1, "maximum": 5000, "description": "押下の期限(既定 1000)"});
     vec![
         tool("status", "本体の状態(BPM・拍・出力先・入力・送信するかどうか・設定の版など)", json!({}), &[]),
         tool(
@@ -342,7 +344,103 @@ fn tools() -> Vec<Value> {
             &["operations"],
         ),
         tool("project_save", "今の設定をプロジェクトのファイルに保存する", json!({}), &[]),
+        tool("project_diff", "保存済みのファイルと今の設定との差分。Web パネルの PIN は値を返さず、変わったかどうかだけを返す", json!({}), &[]),
+        tool(
+            "entity_list",
+            "設定の対象(シーン・エフェクトなど)の一覧。既定は index・id・名前だけ。中身も見るときは detail: true か entity_get",
+            json!({
+                "entity": entity,
+                "query": {"type": "string", "description": "名前にこの文字を含むものだけ"},
+                "detail": {"type": "boolean", "description": "各項目の中身(project.json と同じ形)も返す"},
+            }),
+            &["entity"],
+        ),
+        tool(
+            "entity_get",
+            "設定の対象を1件、project.json と同じ形で取得する。key(機材は数値の ID、割り当ては binding:番号、その他は名前)か index(entity_list の index)のどちらかを指定する",
+            json!({
+                "entity": entity,
+                "key": {"type": ["string", "integer"]},
+                "index": {"type": "integer", "minimum": 0},
+            }),
+            &["entity"],
+        ),
+        tool(
+            "profile_list",
+            "機材定義の一覧。既定は ID・名前・メーカー・ARM が要るか・モードごとのチャンネル数だけ。id を指定すると、その定義の全体(チャンネル・禁止値・安全値など)を返す",
+            json!({
+                "id": {"type": "string", "description": "機材定義の ID(profile_list の id)"},
+                "query": {"type": "string", "description": "名前・メーカー・ID にこの文字を含むものだけ"},
+            }),
+            &[],
+        ),
+        tool(
+            "input_midi",
+            "MIDI の入力を、今のページと割り当てを含めて画面と同じ処理で再現する。Note は value>0 で押下・0 で解放、Cc は value>=64 で押下。押下は hold_ms の期限で必ず離れる",
+            json!({
+                "kind": {"type": "string", "enum": ["Note", "Cc"]},
+                "channel": {"type": "integer", "minimum": 0, "maximum": 15},
+                "number": {"type": "integer", "minimum": 0, "maximum": 127},
+                "value": {"type": "integer", "minimum": 0, "maximum": 127},
+                "hold_ms": hold_ms,
+            }),
+            &["kind", "channel", "number", "value"],
+        ),
+        tool(
+            "input_key",
+            "キーボードの入力を画面と同じ処理で再現する。number は ASCII ではなく既存のキー配置のコード(16 は Q)。押下は hold_ms の期限で必ず離れる",
+            json!({"number": {"type": "integer", "minimum": 0, "maximum": 255}, "pressed": {"type": "boolean"}, "hold_ms": hold_ms}),
+            &["number", "pressed"],
+        ),
+        tool(
+            "input_osc",
+            "OSC の入力を画面と同じ処理で再現する。例: address \"/dmx/bpm\"・args [128]。最初の数値が 0.5 以上なら押下として扱い、hold_ms の期限で必ず離れる",
+            json!({
+                "address": {"type": "string", "description": "/ で始まる OSC のアドレス"},
+                "args": {"type": "array", "items": {"type": ["number", "boolean", "string"]}},
+                "hold_ms": hold_ms,
+            }),
+            &["address", "args"],
+        ),
     ]
+}
+
+/// MCP で一覧・取得できる設定の対象。settings は1件だけなので、形と今の値は schema で取得する
+const ENTITIES: &[&str] = &["fixture", "group", "binding", "scene", "position", "effect", "pixel", "chase", "pair", "output", "auto_preset"];
+
+/// 一覧を軽くする。id・名前のある項目はそれだけにし、どちらも無い項目(出力先など)は中身を残す
+fn compact_entities(list: Value, query: Option<&str>, detail: bool) -> Value {
+    let items = list.as_array().into_iter().flatten().filter(|item| query.is_none_or(|q| item["data"]["name"].as_str().is_some_and(|n| n.contains(q))));
+    json!(items
+        .map(|item| {
+            let data = &item["data"];
+            if detail || (data.get("id").is_none() && data.get("name").is_none()) {
+                return item.clone();
+            }
+            let mut short = json!({"index": item["index"]});
+            for k in ["id", "name"] {
+                if let Some(v) = data.get(k) {
+                    short[k] = v.clone();
+                }
+            }
+            short
+        })
+        .collect::<Vec<_>>())
+}
+
+/// 機材定義の一覧を軽くする。チャンネルの中身はモードごとの数にする
+fn compact_profiles(list: Value, query: Option<&str>) -> Value {
+    let matches = |p: &Value| query.is_none_or(|q| ["id", "name", "manufacturer"].iter().any(|k| p[*k].as_str().is_some_and(|s| s.contains(q))));
+    json!(list
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| matches(p))
+        .map(|p| {
+            let modes = p["modes"].as_array().into_iter().flatten().map(|m| json!({"name": m["name"], "channels": m["channels"].as_array().map_or(0, Vec::len)}));
+            json!({"id": p["id"], "name": p["name"], "manufacturer": p["manufacturer"], "needs_arm": p["needs_arm"], "modes": modes.collect::<Vec<_>>()})
+        })
+        .collect::<Vec<_>>())
 }
 
 // ピクセルの属性の判定(`red.12` → (`red`, Some(12)))は、本体の `Mode::attr_channels` と同じものを使う。
@@ -448,6 +546,12 @@ fn optional<'a, T>(args: &'a Value, key: &str, kind: &str, get: impl Fn(&'a Valu
     args.get(key).map(|v| get(v).with_context(|| format!("{key} must be {kind}"))).transpose()
 }
 
+fn entity_of(args: &Value) -> anyhow::Result<&str> {
+    let entity = arg(args, "entity", "a string such as scene or effect", Value::as_str)?;
+    ensure!(ENTITIES.contains(&entity), "entity must be one of {}", ENTITIES.join(", "));
+    Ok(entity)
+}
+
 fn call(request: Requester, name: &str, args: &Value) -> anyhow::Result<Value> {
     let fixture = || arg(args, "fixture", "a non-negative integer (the id from fixture_list)", Value::as_u64);
     let attr = || arg(args, "attr", "a string", Value::as_str);
@@ -537,6 +641,50 @@ fn call(request: Requester, name: &str, args: &Value) -> anyhow::Result<Value> {
             Ok(result)
         }
         "project_save" => send(request, json!({"op": "save"})),
+        "project_diff" => send(request, json!({"op": "project_diff"})),
+        "entity_list" => {
+            let entity = entity_of(args)?;
+            let query = optional(args, "query", "a string", Value::as_str)?;
+            let detail = optional(args, "detail", "a boolean", Value::as_bool)?.unwrap_or(false);
+            Ok(compact_entities(send(request, json!({"op": "entity_list", "entity": entity}))?, query, detail))
+        }
+        "entity_get" => {
+            let entity = entity_of(args)?;
+            let selection = match (args.get("key"), optional(args, "index", "a non-negative integer", Value::as_u64)?) {
+                (Some(_), Some(_)) => bail!("specify either key or index"),
+                (Some(key), None) => {
+                    ensure!(key.is_string() || key.is_u64(), "key must be a string or a non-negative integer");
+                    json!({"key": key})
+                }
+                (None, Some(index)) => json!({"index": index}),
+                (None, None) => bail!("key or index is required"),
+            };
+            send(request, json!({"op": "entity_list", "entity": entity, "selection": selection}))
+        }
+        "profile_list" => {
+            let id = optional(args, "id", "a string", Value::as_str)?;
+            let query = optional(args, "query", "a string", Value::as_str)?;
+            let list = send(request, json!({"op": "profile_list"}))?;
+            match id {
+                Some(id) => list.as_array().into_iter().flatten().find(|p| p["id"] == id).cloned().with_context(|| format!("profile not found: {id}")),
+                None => Ok(compact_profiles(list, query)),
+            }
+        }
+        "input_midi" | "input_key" | "input_osc" => {
+            let (source, keys): (&str, &[&str]) = match name {
+                "input_midi" => ("midi", &["kind", "channel", "number", "value", "hold_ms"]),
+                "input_key" => ("key", &["number", "pressed", "hold_ms"]),
+                _ => ("osc", &["address", "args", "hold_ms"]),
+            };
+            // 値の範囲・押下の判定・ラーン中の拒否は、本体の窓口が ctl input と同じ処理で確かめる
+            let mut command = json!({"cmd": "input", "source": source});
+            for k in keys {
+                if let Some(v) = args.get(*k) {
+                    command[*k] = v.clone();
+                }
+            }
+            send(request, json!({"op": "command", "command": command}))
+        }
         _ => bail!("unknown tool: {name}"),
     }
 }
@@ -582,7 +730,7 @@ mod tests {
         assert!(handle(&f, &json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).is_none());
         let list = handle(&f, &rpc(3, "tools/list", json!({}))).unwrap();
         let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        for n in ["status", "fixture_set", "control_press", "output_check", "wait", "explain", "edit", "project_save"] {
+        for n in ["status", "fixture_set", "control_press", "output_check", "wait", "explain", "edit", "project_save", "project_diff", "entity_list", "entity_get", "profile_list", "input_midi", "input_key", "input_osc"] {
             assert!(names.contains(&n), "{n}");
         }
         // 本体を止める・ARM する専用の操作は置かない
@@ -618,6 +766,45 @@ mod tests {
         assert_eq!(w["result"]["isError"], false, "{w}");
         let text: Value = serde_json::from_str(w["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(text["matched"], true);
+    }
+
+    #[test]
+    fn inputs_settings_and_profiles_use_the_ctl_requests() {
+        let (log, f) = fake();
+        let rec = |p: &Value, t: Duration| {
+            log.borrow_mut().push(p.clone());
+            f(p, t)
+        };
+        let call = |name: &str, args: Value| handle(&rec, &rpc(9, "tools/call", json!({"name": name, "arguments": args}))).unwrap();
+        let last = || log.borrow().last().unwrap().clone();
+        // 入力の再現は ctl input と同じ command。知らない引数は送らない
+        call("input_midi", json!({"kind": "Note", "channel": 9, "number": 40, "value": 127, "hold_ms": 200}));
+        assert_eq!(last()["command"], json!({"cmd": "input", "source": "midi", "kind": "Note", "channel": 9, "number": 40, "value": 127, "hold_ms": 200}));
+        call("input_key", json!({"number": 16, "pressed": true}));
+        assert_eq!(last()["command"], json!({"cmd": "input", "source": "key", "number": 16, "pressed": true}));
+        let r = call("input_osc", json!({"address": "/dmx/laser", "args": [1]}));
+        assert_eq!(last()["command"], json!({"cmd": "input", "source": "osc", "address": "/dmx/laser", "args": [1]}));
+        assert_eq!(r["result"]["isError"], true, "本体が拒んだ理由を返す");
+        // 設定の取得は ctl の list / get と同じ entity_list
+        call("entity_list", json!({"entity": "scene"}));
+        assert_eq!(last(), json!({"op": "entity_list", "entity": "scene"}));
+        call("entity_get", json!({"entity": "fixture", "key": 1}));
+        assert_eq!(last(), json!({"op": "entity_list", "entity": "fixture", "selection": {"key": 1}}));
+        call("entity_get", json!({"entity": "effect", "index": 2}));
+        assert_eq!(last(), json!({"op": "entity_list", "entity": "effect", "selection": {"index": 2}}));
+        call("project_diff", json!({}));
+        assert_eq!(last(), json!({"op": "project_diff"}));
+        call("profile_list", json!({}));
+        assert_eq!(last(), json!({"op": "profile_list"}));
+
+        let text = |r: &Value| r["result"]["content"][0]["text"].as_str().unwrap().to_string();
+        let sent = log.borrow().len();
+        assert_eq!(text(&call("entity_get", json!({"entity": "scene", "key": "A", "index": 0}))), "specify either key or index");
+        assert_eq!(text(&call("entity_get", json!({"entity": "scene"}))), "key or index is required");
+        assert!(text(&call("entity_get", json!({"entity": "scene", "key": -1}))).starts_with("key must be"));
+        // settings は project 全体を返すので一覧・取得の対象にしない(schema を使う)
+        assert!(text(&call("entity_list", json!({"entity": "settings"}))).starts_with("entity must be one of"));
+        assert_eq!(log.borrow().len(), sent, "引数が不正なら本体へ送らない");
     }
 
     #[test]
@@ -683,6 +870,30 @@ mod tests {
             {"attr": "dimmer", "universe": 1, "address": 6, "value": 255, "fixture": 1},
         ]}));
         assert_eq!(snap, json!({"frame": 5, "t_ms": 9, "universe": 1, "first_address": 1, "values": {"pan": [128, 7], "dimmer": 255}}));
+
+        // 設定の一覧: id・名前があればそれだけ。どちらも無い出力先などは中身を残す
+        let entities = json!([
+            {"index": 0, "data": {"id": 1, "name": "Spot", "address": 1}},
+            {"index": 1, "data": {"name": "サビ", "values": {"1": {"dimmer": 255}}}},
+            {"index": 2, "data": {"kind": "ArtNet", "ip": "2.0.0.1"}},
+        ]);
+        assert_eq!(
+            compact_entities(entities.clone(), None, false),
+            json!([{"index": 0, "id": 1, "name": "Spot"}, {"index": 1, "name": "サビ"}, {"index": 2, "data": {"kind": "ArtNet", "ip": "2.0.0.1"}}])
+        );
+        assert_eq!(compact_entities(entities.clone(), Some("サビ"), false), json!([{"index": 1, "name": "サビ"}]));
+        assert_eq!(compact_entities(entities.clone(), None, true), entities);
+
+        // 機材定義の一覧: チャンネルの中身はモードごとの数に
+        let profiles = json!([
+            {"id": "builtin/spot", "name": "Spot", "manufacturer": "A", "needs_arm": false, "modes": [{"name": "16ch", "channels": [{}, {}, {}]}]},
+            {"id": "user/laser", "name": "Laser", "manufacturer": "B", "needs_arm": true, "modes": [{"name": "7ch", "channels": [{}]}]},
+        ]);
+        assert_eq!(
+            compact_profiles(profiles.clone(), None)[0],
+            json!({"id": "builtin/spot", "name": "Spot", "manufacturer": "A", "needs_arm": false, "modes": [{"name": "16ch", "channels": 3}]})
+        );
+        assert_eq!(compact_profiles(profiles, Some("user/")).as_array().unwrap().len(), 1);
     }
 
     /// trace_start が成立したあとに explain をキャンセルしても、本体のトレースの枠を空け、次の explain がすぐ成功する
