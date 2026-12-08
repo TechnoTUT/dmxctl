@@ -986,15 +986,20 @@ impl Project {
         let n = mode.channels.len();
         let mut used = [false; 512];
         for f in self.fixtures.iter().filter(|f| f.universe == 0) {
+            let Some(base) = (f.address as usize).checked_sub(1) else { continue };
             if let Some(m) = lib.mode(&f.profile, f.mode) {
                 for c in 0..m.channels.len() {
-                    if let Some(u) = used.get_mut(f.address as usize - 1 + c) {
+                    if let Some(u) = used.get_mut(base + c) {
                         *u = true;
                     }
                 }
             }
         }
-        let address = (0..=512usize.saturating_sub(n)).find(|&a| !used[a..a + n].iter().any(|&u| u)).unwrap_or(0) + 1;
+        let address = if n <= 512 {
+            (0..=512 - n).find(|&a| !used[a..a + n].iter().any(|&u| u)).unwrap_or(0)
+        } else {
+            0
+        } + 1;
         let id = self.next_id;
         self.next_id += 1;
         let same = self.fixtures.iter().filter(|f| f.profile == profile).count();
@@ -1226,6 +1231,16 @@ mod tests {
                 assert!((0.0..=1.0).contains(&v), "{w:?} -> {v}");
             }
         }
+    }
+
+    #[test]
+    fn add_fixture_handles_zero_address_without_underflow() {
+        let (lib, _) = Library::load(Path::new("none"));
+        let mut p = Project::default();
+        p.add_fixture(&lib, "stage-evolution/minispot30").unwrap();
+        p.fixtures[0].address = 0;
+        let id2 = p.add_fixture(&lib, "stage-evolution/minispot30").unwrap();
+        assert_eq!(id2, 2);
     }
 }
 

@@ -166,6 +166,10 @@ pub(super) fn apply_rt_state(c: &mut Core, d: &Value) {
 
 pub(super) fn apply_armed(c: &mut Core, d: &Value) {
     let ids: Vec<u32> = val(d, "armed", Vec::new());
+    apply_armed_ids(c, &ids);
+}
+
+pub(super) fn apply_armed_ids(c: &mut Core, ids: &[u32]) {
     for f in c.project.fixtures.iter_mut() {
         f.armed = ids.contains(&f.id);
     }

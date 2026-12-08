@@ -51,7 +51,7 @@ pub(super) struct ClientSync {
     learn_seq: u64,
     /// 最後に届いた状態の処理済みの番号と、ARMの状態
     ack: u64,
-    armed: Value,
+    armed: Vec<u32>,
     /// サーバーのPCの機器の一覧と、受け取った回数
     devices: Option<Devices>,
     devices_count: u64,
@@ -133,10 +133,9 @@ impl Client {
         let confirmed = v["project"].clone();
         let mut project = project_from(&confirmed, None)?;
         let lib = library_from(&v)?;
-        let armed = v["rt"]["armed"].clone();
-        let ids: Vec<u32> = serde_json::from_value(armed.clone()).unwrap_or_default();
+        let armed: Vec<u32> = val(&v["rt"], "armed", Vec::new());
         for f in project.fixtures.iter_mut() {
-            f.armed = ids.contains(&f.id);
+            f.armed = armed.contains(&f.id);
         }
         let learn = (val(&v["rt"], "learn", None), val(&v["rt"], "osc_learn", None));
         let sync = ClientSync {
@@ -250,7 +249,7 @@ impl Client {
             match project_from(&value, Some(&c.project)) {
                 Ok(project) => {
                     c.project = project;
-                    apply_armed(&mut c, &s.armed);
+                    apply_armed_ids(&mut c, &s.armed);
                 }
                 Err(e) => s.errors.push(format!("サーバーのプロジェクトを読めません: {e}")),
             }
@@ -370,7 +369,7 @@ pub(super) fn apply_welcome(core: &Shared, sync: &Mutex<ClientSync>, v: &Value) 
     s.confirmed = v["project"].clone();
     s.pending.clear();
     s.rebuild = true;
-    s.armed = v["rt"]["armed"].clone();
+    s.armed = val(&v["rt"], "armed", Vec::new());
     s.learn = (val(&v["rt"], "learn", None), val(&v["rt"], "osc_learn", None));
     s.learn_seq = 0;
     apply_rt_state(&mut c, &v["rt"]);
@@ -422,7 +421,7 @@ pub(super) fn apply_state(core: &Shared, sync: &Mutex<ClientSync>, link: &Link, 
     // ラーンは画面で書き換えるので、ここでは戻さない(フレームの境目で入れる)
     (c.rt.learn, c.rt.osc_learn) = learn;
     s.learn = (val(&v["rt"], "learn", None), val(&v["rt"], "osc_learn", None));
-    s.armed = v["rt"]["armed"].clone();
+    s.armed = val(&v["rt"], "armed", Vec::new());
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -142,6 +142,9 @@ impl Link {
     }
 
     pub fn set_tempo(&self, bpm: f64) {
+        if !bpm.is_finite() {
+            return;
+        }
         let bpm = bpm.clamp(BPM_RANGE.0, BPM_RANGE.1);
         {
             let mut g = lock(&self.shared);
@@ -162,6 +165,9 @@ impl Link {
 
     /// 今この瞬間を`beat`拍目にする。頭出しやTAPに使う。仲間の拍の位置も一緒に動く
     pub fn force_beat(&self, beat: f64) {
+        if !beat.is_finite() {
+            return;
+        }
         let when = {
             let mut g = lock(&self.shared);
             let now = Instant::now();
@@ -263,7 +269,13 @@ fn session(mut stream: TcpStream, resume_bpm: f64, shared: &Mutex<Shared>, rx: &
         }
         match stream.read(&mut chunk) {
             Ok(0) => return,
-            Ok(n) => inbox.extend_from_slice(&chunk[..n]),
+            Ok(n) => {
+                const MAX_INBOX: usize = 64 * 1024;
+                if inbox.len() + n > MAX_INBOX {
+                    return;
+                }
+                inbox.extend_from_slice(&chunk[..n]);
+            }
             Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => {}
             Err(_) => return,
         }
@@ -307,8 +319,9 @@ fn parse_status(line: &str) -> Option<Snap> {
             _ => {}
         }
     }
-    let bpm = bpm.filter(|b| *b > 0.0)?;
-    Some(Snap { at: Instant::now(), peers: peers?, bpm, start: start?, beat: beat? })
+    let bpm = bpm.filter(|b| b.is_finite() && *b > 0.0)?;
+    let beat = beat.filter(|b| b.is_finite())?;
+    Some(Snap { at: Instant::now(), peers: peers?, bpm, start: start?, beat })
 }
 
 /// テスト用の、Carabiner のふりをするサーバー
@@ -471,6 +484,8 @@ mod tests {
         // 状態ではない返事や、欠けた行は読まない
         assert!(parse_status("beat-at-time { :when 1 :quantum 4.0 :beat 5.25 }").is_none());
         assert!(parse_status("status { :peers 0 :bpm 120.0 }").is_none());
+        assert!(parse_status("status { :peers 0 :bpm inf :start 1 :beat 2.0 }").is_none());
+        assert!(parse_status("status { :peers 0 :bpm 120.0 :start 1 :beat nan }").is_none());
         assert!(parse_status("bad-bpm ").is_none());
     }
 

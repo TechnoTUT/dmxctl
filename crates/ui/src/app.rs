@@ -409,7 +409,7 @@ impl App {
 
 /// 出力の状態の文字から、エラーかどうか
 fn output_has_error(status: &str) -> bool {
-    ["エラー", "失敗", "見つかりません", "開けません"].iter().any(|k| status.contains(k))
+    ["エラー", "失敗", "見つかりません", "開けません", "切断", "未接続"].iter().any(|k| status.contains(k))
 }
 
 /// 左上のロゴ。Web 操作パネルのファビコンと同じ図形を、塗りつぶした三角形で描く
@@ -707,6 +707,12 @@ impl App {
 impl App {
     /// 1フレームぶんの画面。cpu_usage は前のフレームのCPU時間(秒。分からなければNone)
     pub fn frame(&mut self, ui: &mut egui::Ui, cpu_usage: Option<f32>) {
+        // レーザータブの「押下中のみ出力」を押したままタブを替えたりフォーカスを失ったりしたら、離したことにする
+        // (eframe・KMSDRM の両方を通る App::frame で確実に止める)
+        if self.laser_gui_hold && (!window_focused(ui.ctx()) || !ui.input(|i| i.pointer.any_down())) {
+            self.laser_gui_hold = false;
+            dmxctl_core::engine::lock(&self.host.core).live(dmxctl_core::live::LiveOp::SetLaserHold { on: false });
+        }
         self.host.control_tick();
         self.follow_host();
         self.connect_dialog(ui.ctx());
@@ -759,11 +765,6 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        // レーザータブの「押下中のみ出力」を押したままタブを替えても、離したら止める
-        if self.laser_gui_hold && !ui.input(|i| i.pointer.any_down()) {
-            self.laser_gui_hold = false;
-            dmxctl_core::engine::lock(&self.host.core).live(dmxctl_core::live::LiveOp::SetLaserHold { on: false });
-        }
         self.frame(ui, frame.info().cpu_usage);
     }
 
@@ -876,4 +877,18 @@ pub fn selector_combo(ui: &mut egui::Ui, salt: &str, sel: &mut Selector, meta: &
         }
     });
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::output_has_error;
+
+    #[test]
+    fn output_error_detection_covers_opendmx_disconnect_states() {
+        assert!(output_has_error("未接続: device not found"));
+        assert!(output_has_error("切断: write error"));
+        assert!(output_has_error("送信エラー: timeout"));
+        assert!(!output_has_error("送信中 → 127.0.0.1 (Art-Net Univ 0)"));
+        assert!(!output_has_error("無効"));
+    }
 }

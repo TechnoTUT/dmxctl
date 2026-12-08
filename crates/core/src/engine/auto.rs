@@ -78,7 +78,8 @@ impl Core {
 
     /// オートで、曲の情報が届いているか
     pub fn auto_online(&self) -> bool {
-        let timeout = Duration::from_secs_f32(self.project.auto.timeout_secs.clamp(1.0, 600.0));
+        let secs = self.project.auto.timeout_secs;
+        let timeout = Duration::from_secs_f32(if secs.is_finite() { secs.clamp(1.0, 600.0) } else { 5.0 });
         self.rt.auto_last.is_some_and(|t| self.now().saturating_duration_since(t) < timeout)
     }
 
