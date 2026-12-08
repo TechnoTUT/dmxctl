@@ -319,6 +319,25 @@ fn replacing_library_keeps_values_by_attr() {
 }
 
 #[test]
+fn osc_nan_values_do_not_panic_or_bypass_master_and_resync_clears_accent() {
+    use crate::io::osc::{Arg, Message};
+    let mut c = core();
+    c.handle_osc(&Message { addr: "/dmx/master".into(), args: vec![Arg::Float(f64::NAN)] });
+    assert_eq!(c.rt.master, 1.0);
+    c.handle_osc(&Message { addr: "/dmx/main/rgb/at".into(), args: vec![Arg::Float(1.0), Arg::Float(0.0), Arg::Float(0.0), Arg::Float(f64::NAN)] });
+    c.handle_osc(&Message { addr: "/dmx/level/at".into(), args: vec![Arg::Float(0.5), Arg::Float(f64::NAN)] });
+    c.render();
+
+    // Resync でアクセントフラッシュが張り付かない
+    c.rt.beat = 10.0;
+    c.rt.flash = Some(false);
+    c.rt.accent_until = Some(11.0);
+    c.resync();
+    assert_eq!(c.rt.flash, None);
+    assert_eq!(c.rt.accent_until, None);
+}
+
+#[test]
 fn safe_frames_clears_overhanging_fixture_slots_up_to_512() {
     let mut c = core();
     c.project.fixtures[1].address = 505;

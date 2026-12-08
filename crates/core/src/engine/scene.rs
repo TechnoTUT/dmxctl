@@ -124,7 +124,7 @@ impl Core {
             if fx.values.len() != mode.channels.len() {
                 continue;
             }
-            let p = if f.dur <= 0.0 { 1.0 } else { ((now - f.start).as_secs_f32() / f.dur).min(1.0) };
+            let p = if f.dur <= 0.0 { 1.0 } else { (now.saturating_duration_since(f.start).as_secs_f32() / f.dur).min(1.0) };
             mode.set_f(&mut fx.values, f.ch, f.from + (f.to - f.from) * p);
             if p < 1.0 {
                 keep.push(f);
