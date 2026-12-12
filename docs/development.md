@@ -18,8 +18,8 @@ NDI 機能はサブモジュール `moip-engine/` 内の `ndi` クレートを�
 
 1. Rust\
    https://rustup.rs の `rustup-init.exe` を既定の設定で導入します。MSVC 版になります
-2. Visual Studio Build Tools 2022 の「C++ によるデスクトップ開発」\
-   Rust の MSVC 版がリンクに利用します
+2. Visual Studio Build Tools 2026 の「C++ によるデスクトップ開発」\
+   Rust の MSVC 版がリンクに利用します。`winget install Microsoft.VisualStudio.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"` で導入できます。容量を抑えるときは、`--includeRecommended` を外し、`--add Microsoft.VisualStudio.Component.VC.Tools.x86.x64 --add Microsoft.VisualStudio.Component.Windows11SDK.22621` を指定します。2022 版でも利用できます
 3. Node.js\
    20.19 以降の 20 系か、22.12 以降が必要です。https://nodejs.org から導入します。npm も同時に導入されます。ブラウザの操作パネルのビルドに利用します
 4. FTDI ドライバ\
