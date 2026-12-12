@@ -16,18 +16,18 @@ NDI 機能はサブモジュール `moip-engine/` 内の `ndi` クレートを�
 
 ### Windows
 
-必須のものは、すべて winget で導入できます。PowerShell で次を順に実行し、完了後にターミナルを開き直します。
+必須のものは、winget で導入できます。PowerShell で次を順に実行します。Build Tools は、導入後に Visual Studio Installer で C++ のワークロードを追加します。完了後にターミナルを開き直します。
 
 ```
 winget install Rustlang.Rust.MSVC
-winget install Microsoft.VisualStudio.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+winget install Microsoft.VisualStudio.BuildTools
 winget install OpenJS.NodeJS.LTS
 ```
 
 1. Rust\
    `Rustlang.Rust.MSVC` で、MSVC 版の Rust が導入されます。https://rustup.rs の `rustup-init.exe` を既定の設定で実行しても同じです
 2. Visual Studio Build Tools 2026 の「C++ によるデスクトップ開発」\
-   Rust の MSVC 版がリンクに利用します。容量を抑えるときは、`--includeRecommended` を外し、`--add Microsoft.VisualStudio.Component.VC.Tools.x86.x64 --add Microsoft.VisualStudio.Component.Windows11SDK.22621` を指定します。2022 版でも利用できます
+   Rust の MSVC 版がリンクに利用します。winget で導入されるのはインストーラーのみです。Visual Studio Installer が開いたら、「C++ によるデスクトップ開発」にチェックを入れて導入します。容量を抑えるときは、右側の詳細で MSVC と Windows SDK 以外を外します。2022 版でも利用できます
 3. Node.js\
    20.19 以降の 20 系か、22.12 以降が必要です。`OpenJS.NodeJS.LTS` は、この条件を満たします。npm も同時に導入されます。ブラウザの操作パネルのビルドに利用します
 4. FTDI ドライバ\
