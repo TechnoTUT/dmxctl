@@ -16,12 +16,20 @@ NDI 機能はサブモジュール `moip-engine/` 内の `ndi` クレートを�
 
 ### Windows
 
+必須のものは、winget で導入できます。PowerShell で次を順に実行します。Build Tools は、導入後に Visual Studio Installer で C++ のワークロードを追加します。完了後にターミナルを開き直します。
+
+```
+winget install Rustlang.Rust.MSVC
+winget install Microsoft.VisualStudio.BuildTools
+winget install OpenJS.NodeJS.LTS
+```
+
 1. Rust\
-   https://rustup.rs の `rustup-init.exe` を既定の設定で導入します。MSVC 版になります
-2. Visual Studio Build Tools 2022 の「C++ によるデスクトップ開発」\
-   Rust の MSVC 版がリンクに利用します
+   `Rustlang.Rust.MSVC` で、MSVC 版の Rust が導入されます。https://rustup.rs の `rustup-init.exe` を既定の設定で実行しても同じです
+2. Visual Studio Build Tools 2026 の「C++ によるデスクトップ開発」\
+   Rust の MSVC 版がリンクに利用します。winget で導入されるのはインストーラーのみです。Visual Studio Installer が開いたら、「C++ によるデスクトップ開発」にチェックを入れて導入します。容量を抑えるときは、右側の詳細で MSVC と Windows SDK 以外を外します。2022 版でも利用できます
 3. Node.js\
-   20.19 以降の 20 系か、22.12 以降が必要です。https://nodejs.org から導入します。npm も同時に導入されます。ブラウザの操作パネルのビルドに利用します
+   20.19 以降の 20 系か、22.12 以降が必要です。`OpenJS.NodeJS.LTS` は、この条件を満たします。npm も同時に導入されます。ブラウザの操作パネルのビルドに利用します
 4. FTDI ドライバ\
    FT232R の USB-DMX を接続すると、通常は Windows Update で導入されます。COM ポート方式と D2XX 方式の両方を利用できます
 5. NDI Tools\
