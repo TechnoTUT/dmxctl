@@ -152,6 +152,7 @@ cargo test --release perf -- --ignored --nocapture                              
 | `DMXCTL_CARABINER_HOST=ホスト名` | 別の PC や別の Pod で動作している Carabiner に接続する。指定が無ければ同一の PC の Carabiner に接続し、導入済みなら起動する。指定したときは起動しない。ポートは `DMXCTL_CARABINER_PORT` |
 | `dmxctl apply-layout` | 保存済みの設定を、おすすめの MIDI 配置にする。事前にバックアップを残す |
 | `--remote-listen ADDR` / `dmxctl connect HOST[:PORT]` / `dmxctl-server connect-headless HOST[:PORT]` | サーバーとしてクライアントからの接続を待ち受ける。アドレスは必須で、ポートの既定は 9300 / サーバーに接続するクライアントとして起動する。`connect-headless` は画面を出さず、MIDI コントローラーの中継のみを行う。同一の PC で試すなら `dmxctl serve --project examples/cli/project.json --remote-listen 127.0.0.1:9300` と `DMXCTL_NO_MIDI=1 dmxctl connect 127.0.0.1` |
+| `--artnet-in UNIVERSE=serial:PORT` / `--artnet-in UNIVERSE=d2xx:INDEX` / `--artnet-from IP` | `connect-headless` で、サーバーが送る Art-Net を受け取り、手元の USB-DMX へ流す。`--artnet-in` は繰り返せる。`--artnet-from` の既定は接続先のサーバー。途絶えたときと終了のときは `Core::safe_frames` を出す |
 | `--remote-allow-safety-edit` | サーバーで、クライアントから安全の設定を変更することを許可する。対象は、機材定義の安全な値・ARM の要否と、動いてよい範囲・保護された機材のパッチ・向きの校正・ARM とレーザーの合図の割り当て。既定では、自動操作用の接続と同様に変更できない。確認は `safety_unchanged` で行う |
 
 起動オプションの一覧は `dmxctl help` で表示されます。`--headless`・`--apply-layout`・`--kmsdrm`・`DMXCTL_HEADLESS=1` という以前の書き方も利用できます。
@@ -199,6 +200,8 @@ cargo test --release perf -- --ignored --nocapture                              
 | `crates/backend/src/host.rs` | 画面によらずに動作する部分の `Host`。Core・出力ループ・MIDI/OSC/Link/NDI/音声/操作パネル・自動操作用の接続・保存を保持する。画面は `Host` を1つ保持し、headless と serve は `Host` のみで動作する |
 | `crates/backend/src/project_patch.rs` | 画面の1フレームで変わったプロジェクトの差分 `Change` を作成・適用する。クライアントの編集をサーバーへ送信するのに利用する |
 | `crates/backend/src/remote.rs` | `--remote-listen` のサーバーと `dmxctl connect` のクライアントの通信。`remote/` の `state.rs`・`server.rs`・`client.rs` に分割している。食い違いを防ぐ仕組みは先頭のコメントにある。画面なしのクライアントは `Host::run_headless_client` |
+| `crates/io/src/artnet_in.rs` | Art-Net の ArtDMX の受信。送信元を限定し、ユニバースごとの最新のフレームを持つ |
+| `crates/backend/src/artnet_relay.rs` | `--artnet-in` の中継。受け取った Art-Net を USB-DMX へ流し、途絶えたときと終了のときは安全な値を出す |
 | `crates/backend/src/cli.rs` / `crates/backend/src/control.rs` / `crates/backend/src/commands.rs` / `crates/backend/src/editing.rs` / `crates/backend/src/recording.rs` / `crates/backend/src/diagnostics.rs` | 自動操作・検証用の [CLI](cli.md)。順に、サブコマンド / 制御用の接続 / 操作 / 設定の編集と検証 / 記録のファイルへの書き込み / `explain` などの診断 |
 | `crates/backend/src/mcp.rs` | [MCP](mcp.md) のサーバー。標準入出力の JSON-RPC を、制御用の接続の操作に変換して中継する。`wait` と `explain` は `diagnostics.rs` の処理を共有する |
 | `crates/backend/src/controls.rs` | 制御用の接続やパネルから、割り当てを押したり離したりする操作 |

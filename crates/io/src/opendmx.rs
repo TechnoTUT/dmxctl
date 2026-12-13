@@ -16,7 +16,7 @@ const FRAME_PERIOD: Duration = Duration::from_millis(25);
 const BREAK_US: u64 = 150;
 const MAB_US: u64 = 20;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum LinkKind {
     Serial(String),
     D2xx(u32),

@@ -38,10 +38,14 @@ pub struct Launch {
     pub remote_allow_safety_edit: bool,
     /// サーバーにつなぐクライアントとして起動する(`dmxctl connect HOST`)
     pub connect: Option<String>,
+    /// Art-Net で受け取った値を USB-DMX へ流す先(`--artnet-in UNIVERSE=serial:PORT`)。`connect-headless` だけが使う
+    pub artnet_in: Vec<String>,
+    /// Art-Net を受け取る送信元(`--artnet-from IP`)。空なら、接続先のサーバーだけ
+    pub artnet_from: Vec<std::net::IpAddr>,
 }
 
 impl Default for Launch {
-    fn default() -> Self { Self { project: None, listen: None, output: true, inputs: true, autosave: true, remote_listen: None, remote_allow_safety_edit: false, connect: None } }
+    fn default() -> Self { Self { project: None, listen: None, output: true, inputs: true, autosave: true, remote_listen: None, remote_allow_safety_edit: false, connect: None, artnet_in: Vec::new(), artnet_from: Vec::new() } }
 }
 
 impl Launch {
@@ -71,6 +75,16 @@ impl Launch {
                         "--output" => { ensure!(["none","live"].contains(&value.as_str()), "output must be none or live"); result.output = value == "live"; }
                         "--inputs" => { ensure!(["none","configured"].contains(&value.as_str()), "inputs must be none or configured"); result.inputs = value == "configured"; }
                         _ => unreachable!(),
+                    }
+                }
+                "--artnet-in"|"--artnet-from" => {
+                    i += 1;
+                    let value = args.get(i).context("startup option needs a value")?;
+                    if arg == "--artnet-in" {
+                        crate::artnet_relay::parse_mapping(value)?;
+                        result.artnet_in.push(value.clone());
+                    } else {
+                        result.artnet_from.push(value.parse().context("--artnet-from needs an IP address")?);
                     }
                 }
                 "--remote-allow-safety-edit" => result.remote_allow_safety_edit = true,
