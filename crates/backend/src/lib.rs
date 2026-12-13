@@ -4,6 +4,7 @@
 //! 自動操作用の CLI (`cli`・`control`・`commands`・`editing`・`recording`・`diagnostics`)。
 //!
 //! この層から `ui` は参照しない。
+pub mod artnet_relay;
 pub mod cli;
 mod commands;
 pub mod control;

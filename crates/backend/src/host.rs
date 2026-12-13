@@ -552,12 +552,27 @@ impl Host {
     }
 
     /// 画面なしのクライアント。画面のフレームの代わりに約30Hzで、サーバーとの編集の受け渡しを行う。
-    /// 出力ループが無く、照明も出さないので、終了のシグナルでは `client-exit` スレッドがすぐ終わらせる
+    /// 出力ループは無く、`--artnet-in` があるときだけ、受け取った Art-Net を USB-DMX へ流す。
+    /// 終了のシグナルでは `client-exit` スレッドが1秒後に終わらせる。そのあいだ中継が安全な値を出す
     pub fn run_headless_client(options: crate::control::Launch) -> ! {
         let ctx = dmxctl_core::wake::Wake::none();
+        let (artnet_in, artnet_from, target) = (options.artnet_in.clone(), options.artnet_from.clone(), options.connect.clone().unwrap_or_default());
         let mut host = Self::start(&ctx, options).unwrap_or_else(|error| {
             eprintln!("{error}");
             std::process::exit(1);
+        });
+        // Art-Net を受け取り、手元の USB-DMX へ流す。途絶えたときと終了のときは、安全な値を出す
+        let _relay = (!artnet_in.is_empty()).then(|| {
+            let started = (|| {
+                let mappings = artnet_in.iter().map(|m| crate::artnet_relay::parse_mapping(m)).collect::<anyhow::Result<Vec<_>>>()?;
+                let from = if artnet_from.is_empty() { crate::artnet_relay::server_addresses(&target)? } else { artnet_from };
+                let input = dmxctl_core::io::artnet_in::ArtNetIn::start(Some(from)).map_err(anyhow::Error::msg)?;
+                crate::artnet_relay::Relay::start_mappings(host.core.clone(), input, &mappings)
+            })();
+            started.unwrap_or_else(|error| {
+                eprintln!("{error}");
+                std::process::exit(1);
+            })
         });
         println!("dmxctl: 画面なしのクライアントとして起動しました(サーバー: {})", host.project_path.display());
         let mut last = String::new();

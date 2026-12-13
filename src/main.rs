@@ -20,6 +20,8 @@ dmxctl connect HOST[:PORT]
     クライアントから安全の設定(機材定義の安全な値・動いてよい範囲・向きの校正・ARM の割り当てなど)も変えるなら、サーバーに --remote-allow-safety-edit も付ける
 dmxctl connect-headless HOST[:PORT]
     画面を出さないクライアント。MIDIコントローラーだけを手元で動かす(Duo などの小型の機器向け)
+    [--artnet-in UNIVERSE=serial:PORT|d2xx:INDEX ...] [--artnet-from IP ...]
+    サーバーが送る Art-Net を受け取り、手元の USB-DMX へ流す。途絶えたときと終了のときは、安全な値を出す
 dmxctl carabiner install
     Ableton Link に参加する Carabiner を、配布元から取って、設定フォルダに入れる。Linkを使うときに1回だけ要る
 dmxctl serve|ctl|mcp|inspect|simulate|run|watch|log|diff ...

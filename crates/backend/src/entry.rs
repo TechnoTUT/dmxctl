@@ -84,6 +84,10 @@ pub fn parse_launch(mode: &Mode, rest: &[String]) -> Launch {
         std::process::exit(1);
     });
     launch.connect = target;
+    if !matches!(mode, Mode::ConnectHeadless) && (!launch.artnet_in.is_empty() || !launch.artnet_from.is_empty()) {
+        eprintln!("--artnet-in と --artnet-from は connect-headless だけで使えます");
+        std::process::exit(1);
+    }
     launch
 }
 

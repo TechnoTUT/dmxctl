@@ -11,6 +11,8 @@ dmxctl-server carabiner install
     Ableton Link に参加する Carabiner を、配布元から取って、設定フォルダに入れる。Linkを使うときに1回だけ要る
 dmxctl-server connect-headless HOST[:PORT]
     サーバー(--remote-listen 付きの dmxctl)につなぎ、MIDIコントローラーだけを手元で動かす(ポートの既定は 9300)
+    [--artnet-in UNIVERSE=serial:PORT|d2xx:INDEX ...] [--artnet-from IP ...]
+    サーバーが送る Art-Net を受け取り、手元の USB-DMX へ流す。途絶えたときと終了のときは、安全な値を出す
 dmxctl-server serve|ctl|mcp|inspect|simulate|run|watch|log|diff ...
     自動操作・検証用のCLI(JSONで返す)。詳しくは下
 
