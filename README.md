@@ -44,7 +44,7 @@ MIDI パッドやパソコンのキーボードで、DMX 照明機材を操作�
 |---|---|
 | [導入と最初の準備](docs/getting-started.md) | ダウンロード、初期設定、バックアップ、別の PC への移行 |
 | [本番での操作](docs/operation.md) | APC mini mk2・キーボードの配置、ムービングの動き、レーザー |
-| [機能の詳細](docs/features.md) | マップ、パッドの LED・ページ、機材定義、BPM・チェイス、色、LED バーなど |
+| [機能の詳細](docs/features.md) | マップ、パッドの LED・ページ、機材定義、BPM・チェイス、色、LED バー、3D プレビューなど |
 | [映像ソフト・DJ 機器との連携](docs/integration.md) | Ableton Link、MIDI クロック、OSC、Beat Link Trigger |
 | [オートと常駐](docs/auto.md) | 曲の情報による自動制御、モニターの無い Linux での常駐 |
 | [スマホ・別の PC からの操作](docs/remote.md) | 操作パネル、サーバーとクライアント |

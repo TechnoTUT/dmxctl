@@ -342,6 +342,12 @@ fn tools() -> Vec<Value> {
             &["operations"],
         ),
         tool("project_save", "今の設定をプロジェクトのファイルに保存する", json!({}), &[]),
+        tool(
+            "preview",
+            "コモンズ1 の会場の 3D プレビュー(dmxsim)。status=状態と、パッチが配置と一致しない機材、start=サーバーのみ起動して URL を返す、open=ブラウザのウィンドウも開く、stop=サーバーを止める(本体は止めない)。表示するのは安全の処理を通った最終の出力の値",
+            json!({"action": {"type": "string", "enum": ["status", "start", "open", "stop"]}}),
+            &["action"],
+        ),
     ]
 }
 
@@ -537,6 +543,11 @@ fn call(request: Requester, name: &str, args: &Value) -> anyhow::Result<Value> {
             Ok(result)
         }
         "project_save" => send(request, json!({"op": "save"})),
+        "preview" => {
+            let action = arg(args, "action", "one of status/start/open/stop", Value::as_str)?;
+            ensure!(["status", "start", "open", "stop"].contains(&action), "action must be one of status/start/open/stop");
+            send(request, json!({"op": format!("preview_{action}")}))
+        }
         _ => bail!("unknown tool: {name}"),
     }
 }
@@ -613,6 +624,10 @@ mod tests {
         assert_eq!(log.borrow().last().unwrap(), &json!({"op": "check", "fixture": 1, "attr": "pan", "equals": 80}));
         call("edit", json!({"operations": [{"entity": "scene", "op": "capture", "data": {"name": "A"}}], "dry_run": true}));
         assert_eq!(log.borrow().last().unwrap()["dry_run"], true);
+        for action in ["status", "start", "open", "stop"] {
+            call("preview", json!({"action": action}));
+            assert_eq!(log.borrow().last().unwrap(), &json!({"op": format!("preview_{action}")}));
+        }
         // 待つ: 今のフレームから数える
         let w = call("wait", json!({"frames": 1}));
         assert_eq!(w["result"]["isError"], false, "{w}");
@@ -634,6 +649,8 @@ mod tests {
         assert_eq!(text(&call("fixture_set", json!({"fixture": 1, "attr": "pan", "value": "80"}))), "value must be a number");
         assert!(text(&call("fixture_set", json!({"fixture": -1, "attr": "pan", "value": 1}))).starts_with("fixture must be a non-negative integer"));
         assert_eq!(text(&call("wait", json!({"frames": "2"}))), "frames must be a positive integer");
+        assert_eq!(text(&call("preview", json!({"action": "close"}))), "action must be one of status/start/open/stop");
+        assert_eq!(text(&call("preview", json!({}))), "action is required");
         assert_eq!(call("command", json!({"command": "blackout"}))["result"]["isError"], true);
         // 知らないツール・おかしな引数は、プロトコルのエラー
         assert_eq!(call("stop", json!({}))["error"]["code"], -32602);
