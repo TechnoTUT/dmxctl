@@ -9,6 +9,8 @@ dmxctl-server apply-layout
     保存してあるプロジェクトを、おすすめのMIDI配置にする(先にバックアップを残す)
 dmxctl-server carabiner install
     Ableton Link に参加する Carabiner を、配布元から取って、設定フォルダに入れる。Linkを使うときに1回だけ要る
+dmxctl-server connect-headless HOST[:PORT]
+    サーバー(--remote-listen 付きの dmxctl)につなぎ、MIDIコントローラーだけを手元で動かす(ポートの既定は 9300)
 dmxctl-server serve|ctl|mcp|inspect|simulate|run|watch|log|diff ...
     自動操作・検証用のCLI(JSONで返す)。詳しくは下
 
@@ -22,6 +24,9 @@ fn main() {
     entry::attach_console();
     if entry::run_noninteractive(&mode, rest, USAGE) {
         return;
+    }
+    if matches!(mode, Mode::ConnectHeadless) {
+        entry::run_headless_client(entry::parse_launch(&mode, rest));
     }
     if mode.is_interactive() {
         eprintln!("この実行ファイルは画面を持ちません。使える動かし方は次のとおりです。\n{USAGE}");
