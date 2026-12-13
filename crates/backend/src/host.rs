@@ -551,6 +551,33 @@ impl Host {
         Ok(())
     }
 
+    /// 画面なしのクライアント。画面のフレームの代わりに約30Hzで、サーバーとの編集の受け渡しを行う。
+    /// 出力ループが無く、照明も出さないので、終了のシグナルでは `client-exit` スレッドがすぐ終わらせる
+    pub fn run_headless_client(options: crate::control::Launch) -> ! {
+        let ctx = dmxctl_core::wake::Wake::none();
+        let mut host = Self::start(&ctx, options).unwrap_or_else(|error| {
+            eprintln!("{error}");
+            std::process::exit(1);
+        });
+        println!("dmxctl: 画面なしのクライアントとして起動しました(サーバー: {})", host.project_path.display());
+        let mut last = String::new();
+        loop {
+            std::thread::sleep(Duration::from_millis(33));
+            host.before_frame();
+            host.after_frame();
+            if !host.notice.is_empty() {
+                eprintln!("{}", std::mem::take(&mut host.notice));
+            }
+            if let Some((connected, status)) = host.client_status() {
+                let line = format!("{} {status}", if connected { "接続中" } else { "切断中" });
+                if line != last {
+                    println!("{line}");
+                    last = line;
+                }
+            }
+        }
+    }
+
     /// 画面を出さずに動かす(`dmxctl headless`)。モニターの無いPCで、Beat Link Triggerと一緒に置いてオートで動かす用。
     /// OSC受信・テンポの元(Ableton Link)・オートを必ずONにする。終了は SIGTERM / Ctrl+C(安全な値を送ってから終わる)
     pub fn run_headless(options: crate::control::Launch) -> ! {

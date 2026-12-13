@@ -10,6 +10,8 @@ pub enum Mode {
     ApplyLayout,
     Kmsdrm,
     Connect,
+    /// 画面を出さないクライアント。MIDIコントローラーだけを手元で動かす
+    ConnectHeadless,
     Cli,
     Help,
 }
@@ -23,6 +25,7 @@ impl Mode {
             Some("apply-layout") => (Self::ApplyLayout, rest),
             Some("kmsdrm") => (Self::Kmsdrm, rest),
             Some("connect") => (Self::Connect, rest),
+            Some("connect-headless") => (Self::ConnectHeadless, rest),
             Some(command) if crate::cli::COMMANDS.contains(&command) => (Self::Cli, args),
             // 以前の書き方(フラグ・環境変数)。systemd のサービスなど、インストール済みのものが使っている
             _ if args.iter().any(|a| a == "--apply-layout") => (Self::ApplyLayout, args),
@@ -59,18 +62,18 @@ pub fn run_noninteractive(mode: &Mode, rest: &[String], usage: &str) -> bool {
                 std::process::exit(1);
             }
         }
-        Mode::Gui | Mode::Headless | Mode::Kmsdrm | Mode::Connect => return false,
+        Mode::Gui | Mode::Headless | Mode::Kmsdrm | Mode::Connect | Mode::ConnectHeadless => return false,
     }
     true
 }
 
-/// 起動オプションを読む。`connect` では最初の引数が接続先
+/// 起動オプションを読む。`connect` と `connect-headless` では最初の引数が接続先
 pub fn parse_launch(mode: &Mode, rest: &[String]) -> Launch {
     let (target, rest) = match mode {
-        Mode::Connect => match rest.split_first() {
+        Mode::Connect | Mode::ConnectHeadless => match rest.split_first() {
             Some((t, r)) if !t.starts_with("--") => (Some(t.clone()), r),
             _ => {
-                eprintln!("接続先を指定してください: dmxctl connect HOST[:PORT]");
+                eprintln!("接続先を指定してください: dmxctl connect HOST[:PORT] / dmxctl-server connect-headless HOST[:PORT]");
                 std::process::exit(1);
             }
         },
@@ -96,6 +99,12 @@ pub fn run_headless(launch: Launch) -> ! {
     crate::host::Host::run_headless(launch)
 }
 
+/// 画面なしのクライアントとして動かす。MIDIコントローラーの操作をサーバーへ送り、サーバーの状態でLEDを点灯する。戻らない
+pub fn run_headless_client(launch: Launch) -> ! {
+    dmxctl_core::engine::install_safety_hooks();
+    crate::host::Host::run_headless_client(launch)
+}
+
 /// Windowsのリリース版は画面用なので、コンソールが付かない。
 /// 端末から CLI・画面なしで起動したときは、起動元の端末に出力をつなぐ。
 /// パイプやファイルに出力を向けているときは、もともとつながっているので何もしない
@@ -112,3 +121,17 @@ pub fn attach_console() {
 
 #[cfg(not(windows))]
 pub fn attach_console() {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connect_headless_is_not_interactive_and_takes_target() {
+        let args: Vec<String> = ["connect-headless", "192.168.1.10", "--no-autosave"].map(String::from).to_vec();
+        let (mode, rest) = Mode::of(&args);
+        assert!(matches!(mode, Mode::ConnectHeadless));
+        assert!(!mode.is_interactive());
+        assert_eq!(parse_launch(&mode, rest).connect.as_deref(), Some("192.168.1.10"));
+    }
+}

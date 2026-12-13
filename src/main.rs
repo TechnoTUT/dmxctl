@@ -18,6 +18,8 @@ dmxctl connect HOST[:PORT]
     サーバー(別のPCの dmxctl)につなぎ、画面とMIDIコントローラーだけを手元で動かす(ポートの既定は 9300)
     サーバーは --remote-listen ADDR を付けて起動する(例: dmxctl headless --remote-listen 192.168.1.10)
     クライアントから安全の設定(機材定義の安全な値・動いてよい範囲・向きの校正・ARM の割り当てなど)も変えるなら、サーバーに --remote-allow-safety-edit も付ける
+dmxctl connect-headless HOST[:PORT]
+    画面を出さないクライアント。MIDIコントローラーだけを手元で動かす(Duo などの小型の機器向け)
 dmxctl carabiner install
     Ableton Link に参加する Carabiner を、配布元から取って、設定フォルダに入れる。Linkを使うときに1回だけ要る
 dmxctl serve|ctl|mcp|inspect|simulate|run|watch|log|diff ...
@@ -39,6 +41,9 @@ fn main() -> eframe::Result {
     // 画面を出さずに動かす(モニターの無いPCで、Beat Link Triggerなどと一緒にオートで動かす)
     if matches!(mode, Mode::Headless) {
         entry::run_headless(launch);
+    }
+    if matches!(mode, Mode::ConnectHeadless) {
+        entry::run_headless_client(launch);
     }
     // 落ちたとき・終了のシグナルを受けたときに、安全な値(レーザーOFF・明るさ0)を送ってから終わる
     engine::install_safety_hooks();
