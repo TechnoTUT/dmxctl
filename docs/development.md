@@ -198,7 +198,7 @@ cargo test --release perf -- --ignored --nocapture                              
 |---|---|
 | `crates/backend/src/host.rs` | 画面によらずに動作する部分の `Host`。Core・出力ループ・MIDI/OSC/Link/NDI/音声/操作パネル・自動操作用の接続・保存を保持する。画面は `Host` を1つ保持し、headless と serve は `Host` のみで動作する |
 | `crates/backend/src/project_patch.rs` | 画面の1フレームで変わったプロジェクトの差分 `Change` を作成・適用する。クライアントの編集をサーバーへ送信するのに利用する |
-| `crates/backend/src/remote.rs` | `--remote-listen` のサーバーと `dmxctl connect` のクライアント。画面なしのクライアントは `Host::run_headless_client`の通信。`remote/` の `state.rs`・`server.rs`・`client.rs` に分割している。食い違いを防ぐ仕組みは先頭のコメントにある |
+| `crates/backend/src/remote.rs` | `--remote-listen` のサーバーと `dmxctl connect` のクライアントの通信。`remote/` の `state.rs`・`server.rs`・`client.rs` に分割している。食い違いを防ぐ仕組みは先頭のコメントにある。画面なしのクライアントは `Host::run_headless_client` |
 | `crates/backend/src/cli.rs` / `crates/backend/src/control.rs` / `crates/backend/src/commands.rs` / `crates/backend/src/editing.rs` / `crates/backend/src/recording.rs` / `crates/backend/src/diagnostics.rs` | 自動操作・検証用の [CLI](cli.md)。順に、サブコマンド / 制御用の接続 / 操作 / 設定の編集と検証 / 記録のファイルへの書き込み / `explain` などの診断 |
 | `crates/backend/src/mcp.rs` | [MCP](mcp.md) のサーバー。標準入出力の JSON-RPC を、制御用の接続の操作に変換して中継する。`wait` と `explain` は `diagnostics.rs` の処理を共有する |
 | `crates/backend/src/controls.rs` | 制御用の接続やパネルから、割り当てを押したり離したりする操作 |
