@@ -355,3 +355,27 @@ fn saved_unusable_effects_are_disabled_on_load() {
     c.project=p;
     apply(&mut c,&json!([{"entity":"group","op":"create","data":{"name":"G"}}]),false).unwrap();
 }
+
+#[test]
+fn cli_cannot_enable_auto_laser_or_bypass_protected_outputs_or_security_settings() {
+    let mut c=core();
+    // 1. PhraseLook.laser は CLI から有効化できない
+    let mut preset=c.project.auto.presets[0].clone();
+    preset.looks.get_mut("intro").unwrap().laser=true;
+    assert!(apply(&mut c,&json!([{"entity":"auto_preset","op":"update","index":0,"data":{"looks":preset.looks}}]),true).is_err());
+
+    // 2. web_pin や osc_enabled の変更は CLI からできない
+    for data in [json!({"web_pin":""}),json!({"osc_enabled":true}),json!({"web_enabled":true})] {
+        assert!(apply(&mut c,&json!([{"entity":"settings","op":"update","data":data}]),true).is_err(),"{data}");
+    }
+
+    // 3. 保護機材のいる Art-Net / sACN ユニバースへの別経路(ブロードキャスト/マルチキャスト)追加を拒む
+    c.project.outputs=vec![
+        OutputCfg{enabled:true,universe:0,kind:OutputKind::ArtNet{ip:"192.168.1.50".into(),art_universe:0}},
+        OutputCfg{enabled:true,universe:1,kind:OutputKind::Sacn{ip:"192.168.1.50".into(),sacn_universe:5,priority:100}},
+    ];
+    c.project.fixtures[1].universe=0;
+    assert!(apply(&mut c,&json!([{"entity":"output","op":"create","data":{"enabled":true,"universe":2,"kind":{"ArtNet":{"ip":"255.255.255.255","art_universe":0}}}}]),true).is_err());
+    c.project.fixtures[1].universe=1;
+    assert!(apply(&mut c,&json!([{"entity":"output","op":"create","data":{"enabled":true,"universe":2,"kind":{"Sacn":{"ip":"","sacn_universe":5,"priority":200}}}}]),true).is_err());
+}

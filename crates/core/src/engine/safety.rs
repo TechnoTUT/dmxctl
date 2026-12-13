@@ -39,8 +39,8 @@ pub fn install_safety_hooks() {
     unsafe {
         extern "C" fn on_signal(_: libc::c_int) {
             // シグナルの中ではフラグを立てるだけ(終了は出力スレッドが安全なフレームを送ってから行う)。
-            // 2回目(出力スレッドが動いていないときなど)は、すぐに終了する
-            if EMERGENCY.load(Ordering::SeqCst) {
+            // 2回目や出力スレッドが動いていないときは、すぐに終了する
+            if EMERGENCY.load(Ordering::SeqCst) || !ENGINE_RUNNING.load(Ordering::SeqCst) {
                 unsafe { libc::_exit(130) };
             }
             emergency_stop(true);

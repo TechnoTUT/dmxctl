@@ -395,3 +395,21 @@ fn remote_learn_cannot_target_safety_bindings_unless_allowed() {
     assert_eq!(raw_error(&server, learn(0)), None);
     assert!(wait(|| lock(&core).rt.learn == Some(0) && lock(&core).rt.learn_guarded));
 }
+
+#[test]
+fn remote_rebuild_preserves_armed_indicator() {
+    let (server_core, server) = server();
+    let (core, mut client) = client(&server);
+    let laser_id = lock(&server_core).project.fixtures[1].id;
+    lock(&core).live(LiveOp::SetArm { fixture: laser_id, on: true });
+    assert!(wait(|| lock(&server_core).project.fixtures[1].armed));
+    assert!(wait(|| lock(&core).project.fixtures[1].armed));
+
+    // サーバー側の名前変更でクライアントの s.rebuild を発火させても armed が維持される
+    lock(&server_core).project.fixtures[0].name = "Renamed Spot".into();
+    assert!(wait(|| {
+        frame(&mut client, &core, |_| {});
+        lock(&core).project.fixtures[0].name == "Renamed Spot"
+    }));
+    assert!(lock(&core).project.fixtures[1].armed, "rebuild must preserve armed indicator");
+}

@@ -200,8 +200,12 @@ struct D2xxApi {
 
 impl D2xxApi {
     /// D2XXドライバのライブラリ(Windows: ftd2xx.dll / Mac: libftd2xx.dylib / Linux: libftd2xx.so)を実行時に読み込む。
-    /// 無くてもアプリ自体は動く
+    /// 一度読み込めたライブラリはプロセス内で保持し、繰り返しアンロードしない。無くてもアプリ自体は動く
     fn load() -> Result<Arc<D2xxApi>, String> {
+        static CACHE: Mutex<Option<Arc<D2xxApi>>> = Mutex::new(None);
+        if let Some(api) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            return Ok(Arc::clone(api));
+        }
         let mut last = String::new();
         let names: &[&str] = if cfg!(windows) {
             &["ftd2xx64.dll", "ftd2xx.dll"]
@@ -219,7 +223,11 @@ impl D2xxApi {
         for name in candidates {
             // SAFETY: FTDI公式のDLL。シンボルはD2XXの公開APIと同じシグネチャで宣言している
             match unsafe { libloading::Library::new(&name) } {
-                Ok(lib) => return Self::bind(lib).map(Arc::new),
+                Ok(lib) => {
+                    let api = Arc::new(Self::bind(lib)?);
+                    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&api));
+                    return Ok(api);
+                }
                 Err(e) => last = e.to_string(),
             }
         }

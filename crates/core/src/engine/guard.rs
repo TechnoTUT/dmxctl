@@ -68,12 +68,16 @@ impl Core {
         for fx in &self.project.fixtures {
             let (Some(mode), Some(info)) = (self.lib.mode(&fx.profile, fx.mode), self.lib.info(&fx.profile, fx.mode)) else { continue };
             let n = mode.channels.len();
-            let base = (fx.address as usize).saturating_sub(1);
-            let Some(f) = frames.get_mut(fx.universe) else { continue };
-            if fx.address == 0 || base + n > 512 {
+            let Some(base) = (fx.address as usize).checked_sub(1) else { continue };
+            if base >= 512 {
                 continue;
             }
-            safe_values(mode, &info, &mut f[base..base + n]);
+            let Some(f) = frames.get_mut(fx.universe) else { continue };
+            let end = (base + n).min(512);
+            let mut v = vec![0u8; n];
+            v[..end - base].copy_from_slice(&f[base..end]);
+            safe_values(mode, &info, &mut v);
+            f[base..end].copy_from_slice(&v[..end - base]);
         }
         frames
     }

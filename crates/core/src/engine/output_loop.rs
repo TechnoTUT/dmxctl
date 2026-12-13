@@ -49,8 +49,8 @@ pub(super) fn run(core: Shared, stop: Arc<AtomicBool>, output_enabled: bool) {
     let mut outs: Vec<Box<dyn Output>> = Vec::new();
     let mut gen_seen = u64::MAX;
     let mut next = Instant::now();
-    // 異常時に送るフレーム(毎回、最新のものを作っておく)
-    let mut safe: Option<(Vec<[u8; 512]>, Vec<usize>)> = None;
+    // 異常時に送るフレーム(毎回、最新のものを作っておく。初回ティック前の停止にも備える)
+    let mut safe: Option<(Vec<[u8; 512]>, Vec<usize>)> = lock_unless_emergency(&core).map(|c| (c.safe_frames(), c.rt.used_len.clone()));
     let mut safe_sent = 0u32;
 
     while !stop.load(Ordering::SeqCst) {
@@ -91,7 +91,9 @@ pub(super) fn run(core: Shared, stop: Arc<AtomicBool>, output_enabled: bool) {
             }
             send_frames(&cfgs, &mut outs, &frames, &lens);
             let statuses: Vec<String> = outs.iter().map(|o| o.status()).collect();
-            lock(&core).rt.output_status = statuses;
+            if let Some(mut c) = lock_unless_emergency(&core) {
+                c.rt.output_status = statuses;
+            }
         }));
         if tick.is_err() {
             emergency_stop(false);

@@ -436,11 +436,11 @@ pub fn command(c: &mut Core, v: &Value) -> Result<(), String> {
                 c.auto_phrase(&key);
             }
         }
-        // フレーズの見た目を今すぐ試す(オートの画面の「試す」と同じ)
+        // フレーズの見た目を今すぐ試す(オートの画面の「試す」と同じ。ただし操作パネルからはレーザー合図を立てない)
         "look" => {
             let key = text("phrase")?;
             let look = c.preset_look(&key).ok_or("そのフレーズはありません")?;
-            c.apply_look(&key, &look);
+            c.apply_look_without_laser(&key, &look);
         }
         "color" => {
             let name = text("name")?;

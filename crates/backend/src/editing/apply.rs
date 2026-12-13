@@ -25,6 +25,8 @@ pub(super) fn apply_with_policy(core:&mut Core,operations:&Value,dry_run:bool,re
             for key in settings.keys() {
                 ensure!(["bpm","tempo_source","midi_input","clock_input","audio_input","osc_enabled","osc_port","web_enabled","web_port","web_pin",
                     "osc_rgb_secs","osc_level_depth","auto","palette","fade_secs","led_enabled","led_idle","led_true_color","ndi","motion"].contains(&key.as_str()),"setting is read-only or unknown: {key}");
+                ensure!(!remote || !["web_pin","web_enabled","web_port","osc_enabled","osc_port"].contains(&key.as_str()),
+                    "web PIN and network service settings are read-only from CLI: {key}");
             }
             patch(&mut data,&operation["data"],&[])?;
             results.push(json!({"entity":entity,"op":op}));continue;
@@ -48,7 +50,19 @@ pub(super) fn apply_with_policy(core:&mut Core,operations:&Value,dry_run:bool,re
         let index=match op {
             "create"=>{
                 let mut item=if entity=="fixture" {new_fixture(&mut data,&operation["data"],&core.lib)?}
-                    else {let mut item=template(entity)?;patch(&mut item,&operation["data"],&[])?;item};
+                    else {
+                        let mut item=template(entity)?;
+                        if remote && entity=="auto_preset"
+                            && let Some(looks)=item.get_mut("looks").and_then(Value::as_object_mut) {
+                            for look in looks.values_mut() {
+                                if let Some(obj)=look.as_object_mut() && obj.contains_key("laser") {
+                                    obj.insert("laser".into(),json!(false));
+                                }
+                            }
+                        }
+                        patch(&mut item,&operation["data"],&[])?;
+                        item
+                    };
                 if entity=="binding" {ensure!(operation["data"].get("id").is_none(),"binding IDs are assigned by the application");item["id"]=json!(0);}
                 let items=array_mut(&mut data,field)?;items.push(item);items.len()-1
             }
