@@ -37,22 +37,22 @@ if [ "$WITH_BLT" = 1 ] && ! grep -qs '^BLT_CMD=' "$HOME/dmxctl/blt.env"; then
 fi
 if [ "$WITH_BLT" = 1 ] && ! command -v Xvfb >/dev/null; then
   echo "仮想の画面(Xvfb)と、設定用の VNC(x11vnc)を入れます(sudo)"
-  sudo apt-get install -y xvfb x11vnc
+  sudo apt-get update && sudo apt-get install -y xvfb x11vnc
 fi
 
 mkdir -p "$HOME/dmxctl" "$HOME/.config/systemd/user"
 install -m 755 "$BIN" "$HOME/dmxctl/dmxctl"
 install -m 644 "$HERE/dmxctl-headless.service" "$HOME/.config/systemd/user/"
-UNITS="dmxctl-headless.service"
+UNITS=(dmxctl-headless.service)
 if [ "$WITH_BLT" = 1 ]; then
   install -m 755 "$HERE/blt-headless.sh" "$HOME/dmxctl/blt-headless.sh"
   install -m 644 "$HERE/beat-link-trigger.service" "$HOME/.config/systemd/user/"
-  UNITS="$UNITS beat-link-trigger.service"
+  UNITS+=(beat-link-trigger.service)
 fi
 
 # ログインしていなくても(電源を入れただけで)ユーザーサービスを動かす
 sudo loginctl enable-linger "$USER"
 systemctl --user daemon-reload
-systemctl --user enable --now $UNITS
-echo "できました。状態: systemctl --user status $UNITS"
+systemctl --user enable --now "${UNITS[@]}"
+echo "できました。状態: systemctl --user status ${UNITS[*]}"
 echo "dmxctl の様子: journalctl --user -u dmxctl-headless -f"

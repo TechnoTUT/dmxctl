@@ -140,8 +140,9 @@ fn average_color(w: usize, h: usize, stride: usize, fourcc: u32, data: &[u8]) ->
     let rgba = fourcc == FOURCC_RGBA || fourcc == FOURCC_RGBX;
     // UYVA は先頭が UYVY と同じ並び(後ろにアルファの面が付く)
     let uyvy = fourcc == FOURCC_UYVY || fourcc == FOURCC_UYVA;
-    let row_bytes = if bgra || rgba { w * 4 } else if uyvy { w.div_ceil(2) * 4 } else { return None };
-    if w == 0 || h == 0 || stride < row_bytes || data.len() < stride * (h - 1) + row_bytes {
+    let row_bytes = if bgra || rgba { w.checked_mul(4)? } else if uyvy { w.div_ceil(2).checked_mul(4)? } else { return None };
+    let need = h.checked_sub(1).and_then(|rows| stride.checked_mul(rows))?.checked_add(row_bytes)?;
+    if w == 0 || stride < row_bytes || data.len() < need {
         return None;
     }
     let (sx, sy) = ((w / 64).max(1), (h / 36).max(1));
@@ -245,7 +246,7 @@ fn run(host: Arc<dyn NdiHost>, stop: Arc<AtomicBool>) {
     let mut connected = String::new();
     let mut want_video = false;
     let mut audio = AudioColor::default();
-    let mut last_find = Instant::now() - Duration::from_secs(10);
+    let mut last_find: Option<Instant> = None;
     let mut last_frame = Instant::now();
     // 届かないまま、この時間たったら受信し直す(送り手が止めているだけのこともあるので、やり直すたびに延ばす)
     let mut retry_after = RETRY_FIRST;
@@ -256,8 +257,8 @@ fn run(host: Arc<dyn NdiHost>, stop: Arc<AtomicBool>) {
 
     while !stop.load(Ordering::SeqCst) {
         // 1秒ごとにソースの一覧を更新
-        if last_find.elapsed() > Duration::from_secs(1) {
-            last_find = Instant::now();
+        if last_find.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
+            last_find = Some(Instant::now());
             found = finder.sources();
             let names: Vec<String> = found.iter().map(|s| s.name.clone()).collect();
             set_state(&*host, |s| s.sources = names);

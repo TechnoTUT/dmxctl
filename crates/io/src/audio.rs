@@ -73,6 +73,10 @@ impl Analyzer {
         }
     }
 
+    pub fn take_level(&mut self) -> f32 {
+        std::mem::take(&mut self.level)
+    }
+
     fn hop_secs(&self) -> f64 {
         self.hop as f64 / self.sr
     }
@@ -265,32 +269,21 @@ fn run(sink: Arc<dyn AudioHost>, device: &str, stop: Arc<AtomicBool>) {
     };
     let sr = cfg.sample_rate() as f64;
     let ch = cfg.channels() as usize;
-    let analyzer = Arc::new(std::sync::Mutex::new(Analyzer::new(sr)));
-    let (tx, rx) = std::sync::mpsc::channel::<Estimate>();
-    let level = Arc::new(std::sync::atomic::AtomicU32::new(0));
-    let (a2, l2) = (analyzer.clone(), level.clone());
-    let feed = move |mono: &[f32]| {
-        let mut a = a2.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(est) = a.push(mono) {
-            let _ = tx.send(est);
-        }
-        l2.store(a.level.to_bits(), Ordering::Relaxed);
-    };
+    let (sample_tx, sample_rx) = std::sync::mpsc::sync_channel::<Vec<f32>>(16);
     let err_fn = |_e| {};
     let stream_cfg: cpal::StreamConfig = cfg.into();
     macro_rules! build {
         ($t:ty, $conv:expr) => {{
-            let feed = feed.clone();
-            let mut buf: Vec<f32> = Vec::new();
+            let sample_tx = sample_tx.clone();
             dev.build_input_stream(
                 stream_cfg.clone(),
                 move |data: &[$t], _| {
-                    buf.clear();
+                    let mut buf = Vec::with_capacity(data.len().div_ceil(ch.max(1)));
                     for frame in data.chunks(ch.max(1)) {
                         let s: f32 = frame.iter().map(|&v| $conv(v)).sum::<f32>() / frame.len() as f32;
                         buf.push(s);
                     }
-                    feed(&buf);
+                    let _ = sample_tx.try_send(buf);
                 },
                 err_fn,
                 None,
@@ -314,25 +307,33 @@ fn run(sink: Arc<dyn AudioHost>, device: &str, stop: Arc<AtomicBool>) {
             return;
         }
     };
+    drop(sample_tx);
     if let Err(e) = stream.play() {
         set_status(format!("音声入力を開始できません: {e}"));
         return;
     }
     set_status("音を聞いています…".into());
+    let mut analyzer = Analyzer::new(sr);
     let mut last_est = Instant::now();
+    let mut last_level = Instant::now();
     while !stop.load(Ordering::SeqCst) {
-        match rx.recv_timeout(Duration::from_millis(200)) {
-            Ok(est) => {
-                last_est = Instant::now();
-                sink.report(est, Instant::now());
-            }
-            Err(_) => {
-                let lv = f32::from_bits(level.load(Ordering::Relaxed));
-                if last_est.elapsed() > Duration::from_secs(3) {
-                    let msg = if lv < 0.002 { "音が入ってきていません" } else { "音を聞いています…" };
-                    sink.set_status(msg.into());
+        match sample_rx.recv_timeout(Duration::from_millis(200)) {
+            Ok(mono) => {
+                if let Some(est) = analyzer.push(&mono) {
+                    last_est = Instant::now();
+                    sink.report(est, Instant::now());
                 }
             }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+        if last_level.elapsed() > Duration::from_secs(1) {
+            let lv = analyzer.take_level();
+            if last_est.elapsed() > Duration::from_secs(3) {
+                let msg = if lv < 0.002 { "音が入ってきていません" } else { "音を聞いています…" };
+                sink.set_status(msg.into());
+            }
+            last_level = Instant::now();
         }
     }
     drop(stream);
@@ -388,6 +389,15 @@ mod tests {
     fn silence_gives_no_estimate() {
         let mut a = Analyzer::new(44100.0);
         assert!(a.push(&vec![0.0; 44100 * 10]).is_none());
+    }
+
+    #[test]
+    fn take_level_resets_after_sound_stops() {
+        let mut a = Analyzer::new(44100.0);
+        a.push(&kicks(44100.0, 120.0, 1.0, 0.0));
+        assert!(a.take_level() > 0.1);
+        a.push(&vec![0.0; 4410]);
+        assert_eq!(a.take_level(), 0.0);
     }
 
     #[test]

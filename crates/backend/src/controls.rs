@@ -130,7 +130,16 @@ impl CoreControls for dmxctl_core::engine::Core {
                 preflight(self,&hits)?;
                 let first=args.iter().find_map(Arg::num);
                 let duration=duration(value,1000)?;
+                let was_auto_laser = self.rt.auto_laser;
+                let was_auto_last = self.rt.auto_last;
+                let was_online = self.auto_online();
                 self.handle_osc(&Message {addr:addr.to_string(),args});
+                if !was_auto_laser {
+                    self.rt.auto_laser = false;
+                }
+                if !was_online {
+                    self.rt.auto_last = was_auto_last;
+                }
                 if addr=="/dmx/flash" || addr=="/dmx/flash/color" {
                     self.rt.flash_deadline=self.rt.flash.map(|_|self.now()+duration);
                 }
@@ -350,5 +359,22 @@ mod tests {
         }
         c.remote_input(&json!({"source":"osc","address":"/dmx/bpm","args":[128]})).unwrap();
         assert_eq!(c.project.bpm,128.0);
+    }
+
+    #[test]
+    fn remote_phrase_and_web_look_cannot_trigger_auto_laser() {
+        let mut c=core();
+        c.project.fixtures[1].armed=true;
+        c.project.auto.enabled=true;
+        c.remote_input(&json!({"source":"osc","address":"/dmx/phrase/chorus","args":[]})).unwrap();
+        assert!(!c.auto_online(),"remote OSC replay must not spoof BLT online status");
+        assert!(!c.rt.auto_laser,"remote OSC phrase must not enable auto_laser");
+        c.render();
+        assert!(!c.laser_cue());
+
+        c.rt.auto_was_online=true;
+        crate::web::command(&mut c,&json!({"cmd":"look","phrase":"chorus"})).unwrap();
+        assert!(!c.rt.auto_laser,"web look must not enable auto_laser");
+        assert!(!c.laser_cue());
     }
 }

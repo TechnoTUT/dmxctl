@@ -1,6 +1,5 @@
 //! 画面を持たない dmxctl。`dmxctl` と同じ引数のうち、画面の要らない動かし方だけを受け付ける。
 //! 画面のクレートを含まないので、デスクトップ環境の無いサーバーやコンテナでビルド・実行できる。
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use dmxctl_backend::entry::{self, Mode};
 

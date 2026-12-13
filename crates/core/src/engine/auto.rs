@@ -78,7 +78,8 @@ impl Core {
 
     /// オートで、曲の情報が届いているか
     pub fn auto_online(&self) -> bool {
-        let timeout = Duration::from_secs_f32(self.project.auto.timeout_secs.clamp(1.0, 600.0));
+        let secs = self.project.auto.timeout_secs;
+        let timeout = Duration::from_secs_f32(if secs.is_finite() { secs.clamp(1.0, 600.0) } else { 5.0 });
         self.rt.auto_last.is_some_and(|t| self.now().saturating_duration_since(t) < timeout)
     }
 
@@ -176,6 +177,15 @@ impl Core {
 
     /// フレーズの見た目にする(プリセットの画面の「試す」からも)
     pub fn apply_look(&mut self, key: &str, look: &PhraseLook) {
+        self.apply_look_inner(key, look, true);
+    }
+
+    /// フレーズの見た目にするが、レーザーの出力合図(`auto_laser`)は立てない(Web 操作パネル等の遠隔操作用)
+    pub fn apply_look_without_laser(&mut self, key: &str, look: &PhraseLook) {
+        self.apply_look_inner(key, look, false);
+    }
+
+    fn apply_look_inner(&mut self, key: &str, look: &PhraseLook, allow_laser: bool) {
         let entering = self.rt.auto_key != key;
         self.rt.auto_key = key.to_string();
         // ムービング
@@ -203,7 +213,7 @@ impl Core {
         }
         self.rt.wave_color_off = !look.wave_color;
         // レーザー(ARMしたものだけ。このフレーズの間だけ出す)
-        self.rt.auto_laser = look.laser;
+        self.rt.auto_laser = allow_laser && look.laser;
         if !look.wave_color {
             self.rt.osc_rgb = [None, None];
         }
