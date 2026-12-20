@@ -119,6 +119,8 @@ pub struct App {
     pub serial_ports: Vec<(String, String)>,
     pub d2xx: Result<Vec<String>, String>,
     pub new_group: String,
+    /// 出力タブで開いている「機器の設定」の窓
+    pub node_dialog: Option<crate::output::NodeDialog>,
     /// パッチタブで名前を書き換え中のグループの番号と、入力中の名前。確定するまでプロジェクトには反映しない
     pub group_rename: Option<(usize, String)>,
     pub map_sel: Option<dmxctl_core::io::apcmini::Ctl>,
@@ -194,6 +196,7 @@ impl App {
             serial_ports: if options.output { dmxctl_core::io::opendmx::list_serial_ports() } else { Vec::new() },
             d2xx: Ok(Vec::new()),
             new_group: String::new(),
+            node_dialog: None,
             group_rename: None,
             map_sel: None,
             laser_edit: None,

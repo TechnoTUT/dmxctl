@@ -4,4 +4,4 @@ pub mod midi;
 pub mod ndi;
 pub mod osc;
 pub use dmxctl_model::apcmini;
-pub use dmxctl_io::{carabiner, link, opendmx, output};
+pub use dmxctl_io::{artnet_node, carabiner, link, opendmx, output};

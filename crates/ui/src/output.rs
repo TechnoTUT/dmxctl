@@ -1,10 +1,46 @@
 //! 出力タブ(Art-Net / USB-DMX)とモニタータブ。
 
 use crate::app::{App, RED, WARN};
+use dmxctl_core::io::artnet_node::{self, NodeInfo};
 use dmxctl_core::engine::lock;
 use dmxctl_core::io::opendmx;
 use dmxctl_core::project::*;
 use eframe::egui::{self, Align2, Color32, FontId, RichText, Sense};
+use std::sync::mpsc;
+
+/// 「機器の設定」の窓。通信は応答を待つので別のスレッドで行う
+pub struct NodeDialog {
+    /// 設定を開いた出力の番号
+    output: usize,
+    ip: String,
+    universe: u16,
+    name: String,
+    reply: Option<mpsc::Receiver<Result<NodeInfo, String>>>,
+    /// 書き込みの応答を待っているか
+    writing: bool,
+    message: String,
+}
+
+impl NodeDialog {
+    fn new(ctx: &egui::Context, output: usize, ip: &str, universe: u16) -> Self {
+        let mut dialog = NodeDialog { output, ip: ip.trim().to_string(), universe, name: String::new(), reply: None, writing: false, message: String::new() };
+        let ip = dialog.ip.clone();
+        dialog.start(ctx, false, move || artnet_node::query(&ip));
+        dialog
+    }
+
+    fn start(&mut self, ctx: &egui::Context, writing: bool, job: impl FnOnce() -> Result<NodeInfo, String> + Send + 'static) {
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(job());
+            ctx.request_repaint();
+        });
+        self.reply = Some(rx);
+        self.writing = writing;
+        self.message = "応答を待っています…".into();
+    }
+}
 
 impl App {
     pub fn tab_output(&mut self, ui: &mut egui::Ui) {
@@ -16,6 +52,7 @@ impl App {
         let core = &mut *guard;
         let mut apply = false;
         let mut remove: Option<usize> = None;
+        let mut open_node: Option<(usize, String, u16)> = None;
         // USB機器の検出は時間がかかることがあるため、共有ロックを離してから行う(その間もDMX出力を止めない)
         let (mut add_serial, mut add_d2xx, mut refresh_serial, mut refresh_d2xx) = (false, false, false, false);
 
@@ -75,7 +112,12 @@ impl App {
                                 if r.lost_focus() {
                                     apply = true;
                                 }
-                                apply |= ui.add(egui::DragValue::new(art_universe).range(0..=32767)).changed();
+                                ui.horizontal(|ui| {
+                                    apply |= ui.add(egui::DragValue::new(art_universe).range(0..=32767)).changed();
+                                    if ui.small_button("機器の設定").on_hover_text("送り先のノードのユニバースと名前を、読み込み・書き込みする").clicked() {
+                                        open_node = Some((i, ip.clone(), *art_universe));
+                                    }
+                                });
                             }
                             OutputKind::Sacn { ip, sacn_universe, priority } => {
                                 let r = ui
@@ -160,6 +202,11 @@ impl App {
         }
         drop(guard);
 
+        if let Some((i, ip, universe)) = open_node {
+            self.node_dialog = Some(NodeDialog::new(ui.ctx(), i, &ip, universe));
+        }
+        self.node_window(ui.ctx());
+
         if self.host.is_client() {
             // 出力はサーバーのPCで開くので、サーバーの一覧を頼み直す
             if refresh_serial || refresh_d2xx {
@@ -183,6 +230,63 @@ impl App {
             let mut c = lock(&shared);
             c.project.outputs.push(OutputCfg { enabled: true, universe: 0, kind: OutputKind::OpenDmxD2xx { index: 0 } });
             c.apply_outputs_changed();
+        }
+    }
+
+    /// 「機器の設定」の窓
+    fn node_window(&mut self, ctx: &egui::Context) {
+        let Some(mut d) = self.node_dialog.take() else { return };
+        let mut written = None;
+        if let Some(result) = d.reply.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            d.reply = None;
+            match result {
+                Ok(info) => {
+                    d.message = if d.writing { "書き込みました。".into() } else { "読み込みました。".into() };
+                    if d.writing {
+                        written = Some(info.universe);
+                    }
+                    d.universe = info.universe;
+                    d.name = info.name;
+                }
+                Err(e) => d.message = e,
+            }
+        }
+        // 書き込んだユニバースに、この出力の送り先も一致させる
+        if let Some(universe) = written {
+            let mut c = lock(&self.host.core);
+            if let Some(OutputCfg { kind: OutputKind::ArtNet { ip, art_universe }, .. }) = c.project.outputs.get_mut(d.output) {
+                if ip.trim() == d.ip {
+                    *art_universe = universe;
+                    c.apply_outputs_changed();
+                }
+            }
+        }
+        let mut open = true;
+        egui::Window::new("Art-Net 機器の設定").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+            ui.label(format!("IPアドレス: {}", d.ip));
+            let idle = d.reply.is_none();
+            egui::Grid::new("node").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
+                ui.label("ユニバース");
+                ui.add_enabled(idle, egui::DragValue::new(&mut d.universe).range(0..=32767));
+                ui.end_row();
+                ui.label("名前");
+                ui.add_enabled(idle, egui::TextEdit::singleline(&mut d.name).char_limit(17));
+                ui.end_row();
+            });
+            ui.horizontal(|ui| {
+                if ui.add_enabled(idle, egui::Button::new("読み込む")).clicked() {
+                    let ip = d.ip.clone();
+                    d.start(ctx, false, move || artnet_node::query(&ip));
+                }
+                if ui.add_enabled(idle, egui::Button::new("機器に書き込む")).clicked() {
+                    let (ip, universe, name) = (d.ip.clone(), d.universe, d.name.clone());
+                    d.start(ctx, true, move || artnet_node::configure(&ip, Some(universe), Some(&name)));
+                }
+            });
+            ui.label(RichText::new(&d.message).small());
+        });
+        if open {
+            self.node_dialog = Some(d);
         }
     }
 

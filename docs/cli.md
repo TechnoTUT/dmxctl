@@ -2,6 +2,17 @@
 
 `dmxctl` の `serve` / `ctl` / `inspect` / `simulate` などのサブコマンドは、起動中の GUI・画面なしの常駐本体を操作し、最終 DMX 値を検証するための CLI です。AI や自動テストから利用することを想定しています。GUI と同一の実行ファイルで、Mac では `DMX Controller.app/Contents/MacOS/dmxctl` です。`ctl` で常駐本体に接続し、`simulate` / `run` で独立した検証を行います。AI のクライアントから MCP で操作するときは [MCP](mcp.md) を参照します。
 
+## Art-Net ノードの確認と設定
+
+`dmxctl artnet` は、指定した IPアドレスのノードへ直接通信します。本体の起動は不要です。
+
+```sh
+dmxctl artnet 192.168.10.122                                  # 現在のユニバースと名前を読む
+dmxctl artnet 192.168.10.122 --universe 1 --name stage-left   # 書き込む
+```
+
+値の読み込みには ArtPoll、書き込みには ArtAddress を利用します。ノードは UDP 6454 に応答するため、同じ PC で他の Art-Net ソフトがこのポートを使用していると実行できません。ブロードキャストの宛先は指定できません。
+
 ## 常駐本体への接続
 
 画面なしで起動する場合は、1つ目の端末で次を実行します。停止を指示するまで動作し続けます。
