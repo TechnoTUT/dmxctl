@@ -7,9 +7,11 @@
 `dmxctl artnet` は、指定した IPアドレスのノードへ直接通信します。本体の起動は不要です。
 
 ```sh
-dmxctl artnet 192.168.10.122                                  # 現在のユニバースと名前を読む
+dmxctl artnet 192.168.10.122                                  # 現在のユニバース、名前、状態を読む
 dmxctl artnet 192.168.10.122 --universe 1 --name stage-left   # 書き込む
 ```
+
+出力には、ノードの状態も `health`(`ok`・`fault`・`unknown`)と `report`(NodeReport の文字列)として含まれます。NodeReport が `#0001` で始まれば `ok` で、それ以外のコードは `fault` です。Iris は受信がないときも `#0001` のまま `no ArtDmx` と付け、小コアが送信していないときは `#0002` を返します。`health` が `fault` のときの終了コードは 0 のままです。Iris の `GET /health`(HTTP)と同じ状態を、Art-Net だけで読めます。
 
 値の読み込みには ArtPoll、書き込みには ArtAddress を利用します。ノードは UDP 6454 に応答するため、同じ PC で他の Art-Net ソフトがこのポートを使用していると実行できません。ブロードキャストの宛先は指定できません。
 

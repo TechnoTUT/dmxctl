@@ -265,7 +265,7 @@ fn artnet_node(args: &Args) -> anyhow::Result<()> {
     let name = args.options.get("--name").map(String::as_str);
     let info = if universe.is_none() && name.is_none() { query(ip) } else { configure(ip, universe, name) };
     let info = info.map_err(anyhow::Error::msg)?;
-    stdout_line(format_args!("{}", json!({"ip": ip, "universe": info.universe, "name": info.name})))?;
+    stdout_line(format_args!("{}", json!({"ip": ip, "universe": info.universe, "name": info.name, "health": info.health.label(), "report": info.report})))?;
     Ok(())
 }
 

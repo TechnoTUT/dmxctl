@@ -1,4 +1,4 @@
-//! Art-Net ノードの確認と設定。ArtPoll で現在の値を読み、ArtAddress でユニバースと名前を書き込む。
+//! Art-Net ノードの確認と設定。ArtPoll で現在の値と状態を読み、ArtAddress でユニバースと名前を書き込む。
 //!
 //! 応答を待つため、描画やDMX出力のスレッドからは呼ばない。
 
@@ -10,11 +10,35 @@ const TIMEOUT: Duration = Duration::from_secs(3);
 /// 短い名前の最大バイト数。パケットでは終端の NUL を含めて18バイト
 const NAME_MAX: usize = 17;
 
+/// NodeReport が示す、ノードの状態
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Health {
+    /// コード 0x0001(RcPowerOk)
+    Ok,
+    /// 0x0001 と 0x0000(デバッグ)以外のコード。ハードウェアの異常や受信エラーなど
+    Fault,
+    /// `#コード` で始まらない、読み取れない報告
+    Unknown,
+}
+
+impl Health {
+    pub fn label(self) -> &'static str {
+        match self {
+            Health::Ok => "ok",
+            Health::Fault => "fault",
+            Health::Unknown => "unknown",
+        }
+    }
+}
+
 /// ノードが ArtPollReply で返した、最初の出力ポートの状態
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NodeInfo {
     pub universe: u16,
     pub name: String,
+    /// NodeReport の文字列。`#0001 [0042] OK` の形で、`[ ]` は受け取ったパケット数
+    pub report: String,
+    pub health: Health,
 }
 
 /// 現在の値を読む
@@ -99,9 +123,22 @@ fn parse_poll_reply(p: &[u8]) -> Option<NodeInfo> {
         return None;
     }
     let universe = u16::from(p[18] & 0x7F) << 8 | u16::from(p[19] & 0x0F) << 4 | u16::from(p[190] & 0x0F);
-    let name = &p[26..44];
-    let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
-    Some(NodeInfo { universe, name: String::from_utf8_lossy(&name[..end]).into_owned() })
+    let text = |field: &[u8]| {
+        let end = field.iter().position(|&b| b == 0).unwrap_or(field.len());
+        String::from_utf8_lossy(&field[..end]).into_owned()
+    };
+    let report = text(p.get(108..172).unwrap_or(&[]));
+    Some(NodeInfo { universe, name: text(&p[26..44]), health: health(&report), report })
+}
+
+/// `#xxxx [nnnn] 文章` の `xxxx`(16進)から判断する
+fn health(report: &str) -> Health {
+    let code = report.strip_prefix('#').and_then(|r| r.get(..4)).and_then(|c| u16::from_str_radix(c, 16).ok());
+    match code {
+        Some(1) => Health::Ok,
+        Some(0) | None => Health::Unknown,
+        Some(_) => Health::Fault,
+    }
 }
 
 #[cfg(test)]
@@ -137,8 +174,28 @@ mod tests {
 
     #[test]
     fn poll_reply_gives_universe_and_name() {
-        assert_eq!(parse_poll_reply(&reply(0x7ABC, b"Iris")), Some(NodeInfo { universe: 0x7ABC, name: "Iris".into() }));
+        let info = parse_poll_reply(&reply(0x7ABC, b"Iris")).unwrap();
+        assert_eq!((info.universe, info.name.as_str()), (0x7ABC, "Iris"));
         assert_eq!(parse_poll_reply(&reply(0, b"")[..190]), None);
+    }
+
+    #[test]
+    fn node_report_gives_the_health() {
+        let with = |text: &[u8]| {
+            let mut p = reply(0, b"Iris");
+            p[108..108 + text.len()].copy_from_slice(text);
+            parse_poll_reply(&p).unwrap()
+        };
+        let ok = with(b"#0001 [0042] OK");
+        assert_eq!((ok.health, ok.report.as_str()), (Health::Ok, "#0001 [0042] OK"));
+        assert_eq!(with(b"#0001 [0000] OK, no ArtDmx").health, Health::Ok);
+        let fault = with(b"#0002 [0007] small core not sending");
+        assert_eq!((fault.health, fault.report.as_str()), (Health::Fault, "#0002 [0007] small core not sending"));
+        assert_eq!(with(b"#000d [0001] short").health, Health::Fault);
+        assert_eq!(with(b"#0000 debug").health, Health::Unknown);
+        for text in [&b""[..], b"booted", b"#zz", b"#1"] {
+            assert_eq!(with(text).health, Health::Unknown, "{text:?}");
+        }
     }
 
     #[test]

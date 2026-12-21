@@ -16,6 +16,8 @@ pub struct NodeDialog {
     universe: u16,
     name: String,
     reply: Option<mpsc::Receiver<Result<NodeInfo, String>>>,
+    /// 最後に読んだ NodeReport と、その判定
+    report: Option<(String, artnet_node::Health)>,
     /// 書き込みの応答を待っているか
     writing: bool,
     message: String,
@@ -23,7 +25,7 @@ pub struct NodeDialog {
 
 impl NodeDialog {
     fn new(ctx: &egui::Context, output: usize, ip: &str, universe: u16) -> Self {
-        let mut dialog = NodeDialog { output, ip: ip.trim().to_string(), universe, name: String::new(), reply: None, writing: false, message: String::new() };
+        let mut dialog = NodeDialog { output, ip: ip.trim().to_string(), universe, name: String::new(), reply: None, report: None, writing: false, message: String::new() };
         let ip = dialog.ip.clone();
         dialog.start(ctx, false, move || artnet_node::query(&ip));
         dialog
@@ -247,6 +249,7 @@ impl App {
                     }
                     d.universe = info.universe;
                     d.name = info.name;
+                    d.report = Some((info.report, info.health));
                 }
                 Err(e) => d.message = e,
             }
@@ -272,6 +275,12 @@ impl App {
                 ui.label("名前");
                 ui.add_enabled(idle, egui::TextEdit::singleline(&mut d.name).char_limit(17));
                 ui.end_row();
+                if let Some((report, health)) = &d.report {
+                    ui.label("状態");
+                    let text = RichText::new(report);
+                    ui.label(if *health == artnet_node::Health::Fault { text.color(egui::Color32::LIGHT_RED) } else { text });
+                    ui.end_row();
+                }
             });
             ui.horizontal(|ui| {
                 if ui.add_enabled(idle, egui::Button::new("読み込む")).clicked() {
