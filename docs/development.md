@@ -185,6 +185,7 @@ cargo test --release perf -- --ignored --nocapture                              
 | `crates/core/src/led.rs` / `crates/model/src/layout.rs` | パッド LEDの計算 / APC mini mk2 のおすすめの MIDI 配置 |
 | `crates/core/src/observe.rs` | 実行の観測 `Observe`。`Runtime` の `observe` が保持する。記録の入口と診断をまとめ、観測の有無を他の実行中の値と混在させない |
 | `crates/core/src/recorder.rs` / `crates/core/src/trace.rs` / `crates/core/src/hold.rs` | 実行の記録の入口 / 指定した機材の合成の段階の記録 / 遠隔操作で押している間の記録。`Core` が保持するため、ここに配置する。ファイルへの書き込みや問い合わせは `backend` 側にある |
+| `crates/io/src/artnet_node.rs` | Art-Net ノードの確認と設定。ArtPoll と ArtAddress |
 | `crates/io/src/opendmx.rs` / `crates/io/src/output.rs` | USB-DMX / Art-Net・sACN (E1.31) の出力。sACN の送信元の識別子である CID は起動ごとに生成し、停止時は終了の合図を3回送信する |
 | `crates/io/src/ndi.rs` / `crates/core/src/io/ndi.rs` | NDI の受信で、映像の平均色と音の色を取得する。読み込みと呼び出しは、`crates/io/Cargo.toml` の `moip-ndi` にある moip-engine の `ndi` クレートで行う。更新するときは、`git -C moip-engine checkout <コミット>` の後に `git add moip-engine` を実行する |
 | `crates/core/src/io/osc.rs` | OSC の受信と、アドレスごとの操作 |

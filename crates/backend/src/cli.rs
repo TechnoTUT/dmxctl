@@ -8,9 +8,10 @@ use serde_json::{json, Value};
 use std::{collections::BTreeMap, io::{BufRead, Write}, path::{Path, PathBuf}, sync::{Arc, Mutex, mpsc}, time::{Duration, Instant}};
 
 /// `dmxctl` の最初の引数がこれなら、CLIとして動かす
-pub const COMMANDS: &[&str] = &["serve","ctl","mcp","inspect","simulate","run","watch","log","diff","carabiner"];
+pub const COMMANDS: &[&str] = &["serve","ctl","mcp","inspect","simulate","run","watch","log","diff","carabiner","artnet"];
 
 pub const HELP: &str = r#"dmxctl carabiner install
+dmxctl artnet IP [--universe 0..32767] [--name NAME]   (read or set an Art-Net node)
 dmxctl inspect --project FILE [--fixtures DIR]
 dmxctl serve --project FILE [--listen 127.0.0.1:9190] [--output none|live] [--inputs none|configured] [--autosave]
 dmxctl ctl [--connect 127.0.0.1:9190] status|inspect|stop
@@ -77,7 +78,7 @@ impl Args {
                 "--stdin" => result.stdin = true,
                 "--output" => result.output = true,
                 s if s.starts_with("--") => {
-                    ensure!(["--project","--fixtures","--scenario","--duration","--log","--out","--from-ms","--to-ms","--universe","--address","--fixture","--attrs"].contains(&s), "unknown option: {s}");
+                    ensure!(["--project","--fixtures","--scenario","--duration","--log","--out","--from-ms","--to-ms","--universe","--address","--fixture","--attrs","--name"].contains(&s), "unknown option: {s}");
                     let value = args.next().context("option needs a value")?;
                     ensure!(result.options.insert(arg, value).is_none(), "duplicate option");
                 }
@@ -136,6 +137,7 @@ pub fn run(args: Vec<String>) -> anyhow::Result<()> {
     let command = args.positional.first().context("missing command")?.as_str();
     if command == "log" { return log_command(&args); }
     if command == "diff" { return diff(&args); }
+    if command == "artnet" { return artnet_node(&args); }
     ensure!(["inspect","simulate","run","watch"].contains(&command), "unknown command");
     if command == "inspect" { args.allow(&["--project","--fixtures"])?; }
     else { args.allow(&["--project","--fixtures","--scenario","--duration","--log"])?; }
@@ -251,6 +253,20 @@ pub fn run(args: Vec<String>) -> anyhow::Result<()> {
         core.rt.observe.set_recorder(None);
     }
     recording.finish()
+}
+
+/// Art-Net ノードの値を読む。`--universe` か `--name` があれば書き込む
+fn artnet_node(args: &Args) -> anyhow::Result<()> {
+    use dmxctl_core::io::artnet_node::{configure, query};
+    args.allow(&["--universe","--name"])?;
+    ensure!(args.positional.len() == 2, "usage: dmxctl artnet IP [--universe N] [--name NAME]");
+    let ip = &args.positional[1];
+    let universe = args.options.get("--universe").map(|v| v.parse::<u16>().context("--universe must be 0..32767")).transpose()?;
+    let name = args.options.get("--name").map(String::as_str);
+    let info = if universe.is_none() && name.is_none() { query(ip) } else { configure(ip, universe, name) };
+    let info = info.map_err(anyhow::Error::msg)?;
+    stdout_line(format_args!("{}", json!({"ip": ip, "universe": info.universe, "name": info.name, "health": info.health.label(), "report": info.report})))?;
+    Ok(())
 }
 
 fn record_command(core: &mut Core, value: &Value, elapsed: u64) {
